@@ -14,7 +14,7 @@ import {
   getRemoteUrl,
   getCiStatus,
   normalizePr,
-  repoUrlFromPayload, getAlerts, getBranchMeta } from "./git.js";
+  repoUrlFromPayload, getAlerts, getIssues, getBranchMeta } from "./git.js";
 import {
   getActiveSkills,
   getActiveSkillsTrueCount,
@@ -216,6 +216,7 @@ const NF_EFFORT_LOW = "\u{F0875}";    // nf-md-gauge_low
 const NF_EFFORT_MEDIUM = "\u{F029A}"; // nf-md-gauge
 const NF_EFFORT_HIGH = "\u{F0874}";   // nf-md-gauge_full
 const NF_FROM = "\u{F004D}";     // nf-md-arrow_left: what this came from
+const NF_ISSUE = "\u{F41B}";     // nf-oct-issue_opened: the repository's open issues (specs/081)
 const NF_ALERT = "\u{F40C}";     // nf-oct-alert_fill: unmerged paths
 const NF_CHECK = "\u{F4A4}";     // nf-oct-check_circle_fill: the run passed
 const NF_CI_SKIPPED = "\u{F517}"; // nf-oct-skip: a skipped or cancelled run
@@ -364,6 +365,7 @@ export const GLYPHS = {
     account: NF_ACCOUNT,
     help: NF_HELP,
     mcp: NF_PLUG,
+    issue: NF_ISSUE,
     cacheWarm: NF_HOURGLASS_FULL,
     cacheWarmHalf: NF_HOURGLASS_HALF,
     cacheWarmLow: NF_HOURGLASS_EMPTY,
@@ -449,6 +451,7 @@ export const GLYPHS = {
     account: "\u{1F464}",        // 👤
     help: "\u2753",              // ❓
     mcp: "\u{1F50C}",            // 🔌
+    issue: "\u{1F3AB}",          // 🎫
     cacheWarm: "\u{1F4BE}",      // 💾 the stored prompt; ⏳ is the 5-hour window (specs/079)
     cacheWarmHalf: "\u{1F4BE}",
     cacheWarmLow: "\u231B",      // ⌛
@@ -562,6 +565,7 @@ export const GLYPHS = {
     account: "@",
     help: "\u203D",       // ‽ East Asian Narrow; `?` stays the untracked mark and the unknown figure (specs/079)
     mcp: "~",
+    issue: "\u29BE",     // ⦾ a circled ring, as GitHub draws an open issue; East Asian Narrow
     // Both East Asian Narrow. `U+2744` has an emoji form, but its default
     // presentation is text and the bar never sends the selector that asks
     // for the other one.
@@ -951,6 +955,10 @@ export function gather(payload, probe, { now = Date.now(), off = null, copilotSe
     alerts: off?.has("alerts") || !hasRepo
       ? missing("gh", hasRepo ? "switched off" : "not a repository")
       : timed("gh", () => probe.getAlerts?.(cwd, { now }) ?? null),
+    // The repository's open issues (specs/081), from the same kind of cache.
+    issues: off?.has("issues") || !hasRepo
+      ? missing("gh", hasRepo ? "switched off" : "not a repository")
+      : timed("gh", () => probe.getIssues?.(cwd, { now }) ?? null),
     branchMeta: !hasRepo
       ? missing("git", "not a repository")
       : timed("git", () => probe.getBranchMeta?.(cwd, { now, branch: namedBranch }) ?? null),
@@ -1229,6 +1237,7 @@ export function renderPayload(
     getUsageCredits: readUsageCredits,
     // The repository's alerts and the branch's standing (specs/074).
     getAlerts,
+    getIssues,
     getBranchMeta,
     // The session's totals from its transcript (specs/073).
     getSessionTotals,
@@ -1721,6 +1730,11 @@ export function renderReadings(
     const alerts = shows("alerts") ? readings.alerts?.value : null;
     if (alerts?.total > 0) {
       l1.push({ key: "alerts", color: ROLE.attention, text: ` ${g.conflict} alerts ${alerts.total} `, variants: [` ${g.conflict} ${alerts.total} `], url: remoteUrl ? `${remoteUrl}/security` : undefined });
+    }
+    // The repository's open issues (specs/081); a click opens the issue list.
+    const issues = shows("issues") ? readings.issues?.value : null;
+    if (issues?.open > 0) {
+      l1.push({ key: "issues", color: ROLE.neutral, text: ` ${g.issue} issues ${issues.open} `, variants: [` ${g.issue} ${issues.open} `], url: remoteUrl ? `${remoteUrl}/issues` : undefined });
     }
     // What this session changed, which is a different question from what the
     // working tree looks like: the payload counts it, git does not. It sits

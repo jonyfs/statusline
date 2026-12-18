@@ -21,7 +21,7 @@ the code does, because they *are* what the code does.
 
 | Line | What's on it |
 |---|---|
-| 1 | Working directory, repository, branch, worktree, uncommitted and untracked counts, lines this session changed, merge conflicts, commits to push and pull, open pull request with its merge state, checks, reviewers awaited, threads, size and age, the repository's open alerts, the branch's age, last CI run, and the statusline's own update state |
+| 1 | Working directory, repository, branch, worktree, uncommitted and untracked counts, lines this session changed, merge conflicts, commits to push and pull, open pull request with its merge state, checks, reviewers awaited, threads, size and age, the repository's open alerts and open issues, the branch's age, last CI run, and the statusline's own update state |
 | 2 | Skills used recently, as one list with the running one in emphasis and its duration, then todo progress, whether Claude is working or idle, the permission mode when it is not the default, the tool calls so far, the MCP servers configured, and the vim mode while vim mode is on |
 | 3 | The signed-in account, model and effort level, `fast` while fast mode is on, the context window (`200k+` past the long-context threshold), the 5-hour and 7-day windows each with its own reset, the week's rate and the per-model weeks when Claude Code caches them, the spend limit where a gateway reports one, the share of the monthly usage credits used where Claude Code has cached it, the prompt cache when it is about to go cold or has, burn rate with the time it runs out, session duration, rtk savings The `?` at the right end opens the help page. |
 
@@ -1362,7 +1362,7 @@ that live in a repository travel to everyone who clones it.
 
 ## Arranging the bar yourself
 
-The default puts fifty-one segments on three lines, and it is a default
+The default puts fifty-two segments on three lines, and it is a default
 rather than a verdict. `doctor --explain` lists every segment key. If you
 want the burn rate first, the pull request last and the savings figure gone,
 say so in an arrangement:
@@ -1762,7 +1762,9 @@ own chip so a narrow line drops them one at a time: `mergeable`, `behind`, `conf
 checks as `✓5 ✗1 ●2` with the first failure's name; `2 awaiting · 3 threads`, the reviewers asked
 who have not answered and the review threads still unresolved; `+412 −87 · 23f · 2d`, the size
 and the age. `alerts 2` is the repository's open Dependabot and code-scanning alerts, refreshed
-hourly and absent where the endpoints refuse. After the branch's state, `14d` is how long since
+hourly and absent where the endpoints refuse. `issues 7` is the repository's open issues, pull
+requests not counted, refreshed every ten minutes, absent at zero or where issues are off; a
+click opens the issue list on GitHub. After the branch's state, `14d` is how long since
 its first commit past the default branch; on the default branch itself the chip turns red and
 reads `main!`. All of it comes from `gh` behind the detached refresh, never during a redraw.
 

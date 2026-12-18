@@ -86,6 +86,14 @@ await test("width sheds the failing check's name and the request's files and age
   assert.ok(shed, "the failing check's name goes before its count");
 });
 
+await test("the open issues draw on line 1 with a link to the issue list, and nothing at zero", () => {
+  const src = sources(null, { getIssues: () => ({ open: 12 }) });
+  assert.match(render(src).split("\n")[0], /issues 12/);
+  const raw = renderPayload({ ...fullPayload({ now: NOW }), cwd: "/tmp/their-project" }, { sources: src, trackChanges: false, now: NOW, maxWidth: 300, maxHeight: 40 });
+  assert.match(raw, /\x1b\]8;;https:\/\/[^\x07\x1b]*\/issues(\x07|\x1b\\)/, "the chip links to the repository's issues");
+  assert.doesNotMatch(render(sources(null, { getIssues: () => null })), /issues \d/);
+});
+
 await test("the alerts draw in the attention role with a link, and the branch's age after its state", () => {
   const src = sources(null, {
     getAlerts: () => ({ dependabot: 2, codeScanning: 1, total: 3 }),

@@ -475,6 +475,31 @@ export function probeAlertsResult(cwd, timeout = 10000) {
 }
 
 /**
+ * The repository's open issues (specs/081): one GraphQL call that answers
+ * the count GitHub shows on its Issues tab, pull requests excluded, which
+ * the REST `open_issues_count` folds in. A repository with issues switched
+ * off answers `none`, which draws nothing; a network failure caches nothing.
+ */
+export function probeIssuesResult(cwd, timeout = 5000) {
+  const slug = repoSlug(cwd);
+  if (!slug) return { state: "none", value: null };
+  try {
+    const out = execFileSync(
+      "gh",
+      ["api", "graphql", "-f", "query=query($o:String!,$n:String!){repository(owner:$o,name:$n){hasIssuesEnabled issues(states:OPEN){totalCount}}}", "-F", `o=${slug.owner}`, "-F", `n=${slug.name}`],
+      { cwd, timeout, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], windowsHide: true }
+    );
+    const repo = JSON.parse(out)?.data?.repository;
+    if (!repo) return { state: "failed", value: null };
+    if (repo.hasIssuesEnabled === false) return { state: "none", value: null };
+    const open = repo.issues?.totalCount;
+    return typeof open === "number" ? { state: "found", value: { open } } : { state: "failed", value: null };
+  } catch {
+    return { state: "failed", value: null };
+  }
+}
+
+/**
  * The branch's standing against the default branch (specs/074): which branch
  * is the default, and when this one's first own commit was made.
  */
@@ -509,6 +534,15 @@ export function getAlerts(cwd, { now = Date.now() } = {}) {
   if (shouldRefresh("alerts", entry, now)) spawnRefresh(key, "alerts", cwd, { now });
   if (!entry || now - entry.at > MAX_AGE_MS.alerts) return null;
   return entry.value?.total > 0 ? entry.value : null;
+}
+
+/** Open issues, from cache only, refreshed in the background every ten minutes. */
+export function getIssues(cwd, { now = Date.now() } = {}) {
+  const key = repoKey(cwd);
+  const entry = readEntry(key, "issues");
+  if (shouldRefresh("issues", entry, now)) spawnRefresh(key, "issues", cwd, { now });
+  if (!entry || now - entry.at > MAX_AGE_MS.issues) return null;
+  return entry.value?.open > 0 ? entry.value : null;
 }
 
 /** The branch's standing, from cache only, refreshed in the background. */

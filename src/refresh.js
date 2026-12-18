@@ -11,7 +11,7 @@
  */
 
 import { writeEntry, takeLock } from "./cache.js";
-import { probeGitInfo, probePrResult, probeCiResult, probeAlertsResult, probeBranchMetaResult } from "./git.js";
+import { probeGitInfo, probePrResult, probeCiResult, probeAlertsResult, probeIssuesResult, probeBranchMetaResult } from "./git.js";
 import { probeRtkSavings } from "./rtk.js";
 import { probeGateRuns } from "./gateRuns.js";
 import { REFRESH_BUDGET_MS, MAX_AGE_MS } from "./freshness.js";
@@ -43,6 +43,8 @@ const PROBES = {
   ci: (cwd) => probeCiResult(cwd, REFRESH_BUDGET_MS.gh),
   // The repository's alerts and the branch's standing (specs/074).
   alerts: (cwd) => probeAlertsResult(cwd, REFRESH_BUDGET_MS.alerts),
+  // The repository's open issues (specs/081).
+  issues: (cwd) => probeIssuesResult(cwd, REFRESH_BUDGET_MS.issues),
   branchMeta: (cwd) => probeBranchMetaResult(cwd, REFRESH_BUDGET_MS.branchMeta),
   // The git hooks running in this repository's worktrees
   // (specs/031-git-gate-rows). Too slow for a redraw, which reads this.

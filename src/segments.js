@@ -67,6 +67,8 @@ export const SEGMENTS = [
   { key: "ci", line: 1, order: 60, priority: 56, colour: "identity", source: "gh" },
   // The repository's open alerts (specs/074), hourly.
   { key: "alerts", line: 1, order: 65, priority: 54, colour: "identity", source: "gh" },
+  // The repository's open issues (specs/081), every ten minutes, after the alerts.
+  { key: "issues", line: 1, order: 66, priority: 53, colour: "identity", source: "gh" },
   // The statusline's own update state (specs/026-update-check): about the
   // install, not the session, so it sits with the repository's state. Useful
   // band, after the CI tick, so nothing already on the line moves.
@@ -226,6 +228,7 @@ export const SEGMENT_ABOUT = {
   prReview: "Reviewers asked who have not answered, and review threads still unresolved.",
   prSize: "The pull request's size in lines and files, and its age.",
   alerts: "Open Dependabot and code-scanning alerts of the repository, refreshed hourly; nothing where the endpoints refuse.",
+  issues: "Open issues of the repository, pull requests excluded, refreshed every ten minutes; nothing at zero or where issues are switched off. Opens the repository's issue list.",
   branchAge: "How long since the branch's first commit past the default branch.",
   activity: "What the session is doing: working (the transcript grew in the last ten seconds, or a subagent of this session is running, with a spinner that turns once a redraw), idle, sleeping after five quiet minutes, or your turn when its newest entry is a question or a plan that has no answer yet. Nothing emits \"thinking now\", so this is the honest approximation.",
   model: "The model answering, and how much of its context window this session carries.",

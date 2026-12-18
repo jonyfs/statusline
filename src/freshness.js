@@ -83,6 +83,8 @@ export const MAX_AGE_MS = {
   prReview: 60_000,
   prSize: 60_000,
   alerts: 60 * 60_000,
+  // Issues open and close through the day, so ten minutes, not an hour (specs/081).
+  issues: 10 * 60_000,
   branchMeta: 60_000,
   branchAge: 60_000,
   todo: REDRAW_INTERVAL_MS,
@@ -170,6 +172,8 @@ export const REFRESH_BUDGET_MS = {
   copilotQuota: 5_000,
   // Two `gh api` calls (specs/074).
   alerts: 10_000,
+  // One `gh api graphql` call (specs/081).
+  issues: 5_000,
   // Three cheap git calls.
   branchMeta: 5_000,
 };

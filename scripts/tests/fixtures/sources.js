@@ -38,6 +38,7 @@ export const emptySources = {
   getSessionTotals: () => null,
   // The repository's alerts and the branch's standing (specs/074).
   getAlerts: () => null,
+  getIssues: () => null,
   getBranchMeta: () => null,
   // MCP servers and the session's skill count (specs/075).
   getMcpServers: () => null,
