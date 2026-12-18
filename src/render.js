@@ -1734,7 +1734,7 @@ export function renderReadings(
     // The repository's open issues (specs/081); a click opens the issue list.
     const issues = shows("issues") ? readings.issues?.value : null;
     if (issues?.open > 0) {
-      l1.push({ key: "issues", color: ROLE.neutral, text: ` ${g.issue} ${issues.open} issues `, variants: [` ${g.issue} ${issues.open} `], url: remoteUrl ? `${remoteUrl}/issues` : undefined });
+      l1.push({ key: "issues", color: ROLE.neutral, text: ` ${g.issue} ${issues.open} ${issues.open === 1 ? "issue" : "issues"} `, variants: [` ${g.issue} ${issues.open} `], url: remoteUrl ? `${remoteUrl}/issues` : undefined });
     }
     // What this session changed, which is a different question from what the
     // working tree looks like: the payload counts it, git does not. It sits
