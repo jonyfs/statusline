@@ -272,8 +272,8 @@ export const SEGMENT_ABOUT = {
  * and terminal-tab links, and could break them.
  */
 export const SEGMENT_HINT = {
-  repo: "repository on GitHub",
-  branch: "this branch on GitHub",
+  repo: "repository home page",
+  branch: "this branch on the remote",
   pr: "pull request for this branch",
   ci: "workflow runs for this branch",
   alerts: "open Dependabot and code-scanning alerts",

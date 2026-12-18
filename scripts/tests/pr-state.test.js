@@ -139,6 +139,8 @@ await test("the issues answer: a count, issues off, a repository GitHub does not
   assert.equal(parseIssuesAnswer(answer({ hasIssuesEnabled: true, issues: {} })).state, "failed");
   assert.equal(parseIssuesAnswer("", "HTTP 502").state, "failed");
   assert.equal(parseIssuesAnswer("not json").state, "failed");
+});
+
 await test("a linked https chip carries its hint as the fragment, and the switch takes it off (specs/082)", async () => {
   const { withHint } = await import("../../src/segments.js");
   assert.equal(withHint("https://github.com/o/r/issues", "issues", {}), "https://github.com/o/r/issues#open-issues,-pull-requests-not-counted");

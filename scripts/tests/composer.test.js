@@ -60,6 +60,37 @@ await test("the inlined renderer carries no import, export or node builtin", () 
   assert.match(script, /function createAnsiToSvg/, "the drawer was not inlined");
 });
 
+await test("every name the inlined files import is declared on the page (specs/082)", () => {
+  // The generator drops import lines, so a name imported from a file it does
+  // not inline is a ReferenceError the moment the page draws a bar.
+  const html = readFileSync(PAGE, "utf8");
+  const script = html.slice(html.indexOf('<script type="module">'), html.lastIndexOf("</script>"));
+  const root = new URL("../../", import.meta.url);
+  const missing = [];
+  for (const file of ["src/theme.js", "src/layout.js", "src/arrangement.js", "src/preview/ansiToSvg.js"]) {
+    const source = readFileSync(new URL(file, root), "utf8");
+    for (const m of source.matchAll(/^import\s*\{([^}]*)\}\s*from\s*"\.[^"]*";/gm)) {
+      for (const raw of m[1].split(",")) {
+        const name = raw.trim().split(/\s+as\s+/).pop();
+        if (!name) continue;
+        const used = new RegExp(`\\b${name}\\b`).test(script);
+        const declared = new RegExp(`(function\\*?|const|let|var|class)\\s+${name}\\b|\\b${name}\\s*[,}]`).test(script);
+        if (used && !declared) missing.push(`${file}: ${name}`);
+      }
+    }
+  }
+  // Already undeclared on main before specs/082, left for their own fix: the
+  // generator inlines neither contrast.js, data/wide.js, segments.js nor
+  // copilotSettings.js. Listed so that no new name joins them unnoticed.
+  const KNOWN = new Set([
+    "src/theme.js: WIDE", "src/theme.js: chipColours", "src/theme.js: contrastRatio", "src/theme.js: lightenOklch",
+    "src/theme.js: readableOn", "src/theme.js: toOklch", "src/theme.js: HIGH",
+    "src/layout.js: PRIORITY_BANDS", "src/layout.js: copilotPadding",
+  ]);
+  const fresh = missing.filter((m) => !KNOWN.has(m));
+  assert.deepEqual(fresh, [], `used on the page but never declared: ${fresh.join(", ")}`);
+});
+
 await test("every segment the bar can draw is on the page", () => {
   const html = readFileSync(PAGE, "utf8");
   for (const row of SEGMENTS) {

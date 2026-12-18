@@ -153,7 +153,7 @@ import { HELP_URL } from "./helpLink.js";
 import { resetMomentLabel } from "./timeIcons.js";
 import { trackChanges, loadSamples } from "./changeTracker.js";
 import { reading, missing, isRenderable } from "./freshness.js";
-import { byLine, segment, inChannel, SEGMENTS } from "./segments.js";
+import { byLine, segment, inChannel, SEGMENTS, withHint } from "./segments.js";
 import { resolveArrangement } from "./arrangement.js";
 import { resolveLayout, iconTier, repoConfig, omittedKeys } from "./config.js";
 import { abbreviateBranch, cutMiddle, DEFAULT_BRANCH_PREFIXES, BRANCH_COLUMNS } from "./names.js";
@@ -2721,7 +2721,10 @@ export function renderReadings(
   // only where there is no other escape to add: it is skipped there.
   const hairline = process.env.CLAUDE_STATUSLINE_HAIRLINE === "1" && colourEnabled();
   const texts = surviving.map((entry, i) => {
-    const text = renderRow(palette, aligned[i], opts);
+    // The hover hint rides the address only here, on the way to the terminal
+    // (specs/082): the pool and the composer page keep the plain one.
+    const hinted = aligned[i].map((seg) => (seg?.url ? { ...seg, url: withHint(seg.url, seg.key) } : seg));
+    const text = renderRow(palette, hinted, opts);
     // Every reset in the row clears the overline too, so it is set again after each.
     return hairline && entry.line === 1 ? `\x1b[53m${text.replace(/\x1b\[0m/g, "\x1b[0m\x1b[53m")}\x1b[0m` : text;
   });
