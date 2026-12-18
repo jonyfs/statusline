@@ -958,7 +958,7 @@ export function gather(payload, probe, { now = Date.now(), off = null, copilotSe
     // The repository's open issues (specs/081), from the same kind of cache.
     issues: off?.has("issues") || !hasRepo
       ? missing("gh", hasRepo ? "switched off" : "not a repository")
-      : timed("gh", () => probe.getIssues?.(cwd, { now }) ?? null),
+      : timed("gh", () => probe.getIssues?.(cwd, { now, remoteUrl: payloadRepoUrl ?? undefined }) ?? null),
     branchMeta: !hasRepo
       ? missing("git", "not a repository")
       : timed("git", () => probe.getBranchMeta?.(cwd, { now, branch: namedBranch }) ?? null),

@@ -171,16 +171,21 @@ await test("a remote on another host starts no issues refresh at all (specs/081)
   assert.equal(isGithubRemote(null), false);
   const dir = mkdtempSync(path.join(os.tmpdir(), "issues-host-"));
   const was = process.env.CLAUDE_STATUSLINE_NO_REFRESH;
+  const passive = process.env.CLAUDE_STATUSLINE_PASSIVE;
   delete process.env.CLAUDE_STATUSLINE_NO_REFRESH;
+  delete process.env.CLAUDE_STATUSLINE_PASSIVE;
   try {
     execFileSync("git", ["init", "-q"], { cwd: dir });
     execFileSync("git", ["remote", "add", "origin", "https://gitlab.com/someone/project.git"], { cwd: dir });
     assert.equal(getIssues(dir, { now: NOW }), null);
+    // The payload's address wins over the remote, without git.
+    assert.equal(getIssues(dir, { now: NOW, remoteUrl: "https://gitlab.com/someone/project" }), null);
     // Had a refresh started, it would hold the lock.
     assert.equal(takeLock(repoKey(dir), "issues", { now: NOW }), true, "no refresh took the lock");
     takeLock(repoKey(dir), "issues", { now: NOW, release: true });
   } finally {
     if (was !== undefined) process.env.CLAUDE_STATUSLINE_NO_REFRESH = was;
+    if (passive !== undefined) process.env.CLAUDE_STATUSLINE_PASSIVE = passive;
     rmSync(dir, { recursive: true, force: true });
   }
 });

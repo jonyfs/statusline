@@ -99,8 +99,11 @@ export function getRemoteUrl(cwd, { now = Date.now() } = {}) {
   const entry = readEntry(key, "remote");
   if (entry && now - entry.at <= MAX_AGE_MS.remote) return entry.value;
 
-  const remote = normalizeRemoteToHttps(gitText(["remote", "get-url", "origin"], cwd));
-  writeEntry(key, "remote", remote, { now });
+  const { text, timedOut } = runGit(["remote", "get-url", "origin"], cwd);
+  const remote = normalizeRemoteToHttps(text);
+  // A git that ran out of time said nothing about the remote: caching that
+  // null would hide every GitHub figure of this repository for a day.
+  if (!timedOut) writeEntry(key, "remote", remote, { now });
   return remote;
 }
 
@@ -566,11 +569,13 @@ export function getAlerts(cwd, { now = Date.now() } = {}) {
 }
 
 /** Open issues, from cache only, refreshed in the background every ten minutes. */
-export function getIssues(cwd, { now = Date.now() } = {}) {
+export function getIssues(cwd, { now = Date.now(), remoteUrl } = {}) {
   // Another host is never asked, so there is no refresh worth starting: a
-  // cached `none` would otherwise start one, which exits at once, every few
-  // minutes for as long as the bar redraws.
-  if (!isGithubRemote(getRemoteUrl(cwd, { now }))) return null;
+  // cached `none` would otherwise start one, which exits at once, every five
+  // minutes (half of MAX_AGE_MS.issues) for as long as the bar redraws. The
+  // payload's own repository address answers without running git; the
+  // remote is read only when the payload has none.
+  if (!isGithubRemote(remoteUrl ?? getRemoteUrl(cwd, { now }))) return null;
   const key = repoKey(cwd);
   const entry = readEntry(key, "issues");
   if (shouldRefresh("issues", entry, now)) spawnRefresh(key, "issues", cwd, { now });

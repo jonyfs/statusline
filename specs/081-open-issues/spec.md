@@ -20,7 +20,11 @@ opens GitHub on the repository's issue list.
   Pull requests are not counted (REST `open_issues_count` would include them).
 - Read from cache only; the detached refresh fills it every ten minutes
   (`MAX_AGE_MS.issues`, budget 5 s). Nothing during a redraw.
-- Only github.com remotes are asked (`gh api` queries its default host).
+- Only github.com remotes are asked (`gh api` queries its default host);
+  the redraw takes the host from the payload's repository when it has one,
+  so it runs no git for it, and starts no refresh for another host. Known
+  limit: remotes that do not normalise to `https://github.com/` (an ssh
+  port, `ssh.github.com:443`, an ssh config alias, `www.`) show nothing.
   Owner and name go as strings (`-f`), so a name like `2048` works.
 - A repository GitHub does not know or the account cannot see (`NOT_FOUND`)
   is cached as `none`, like issues switched off; other failures cache nothing.
