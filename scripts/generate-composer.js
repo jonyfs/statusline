@@ -39,12 +39,18 @@ const OUT = path.join(ROOT, "specs", "004-statusline-redesign-research", "compos
 const WIDTHS = [80, 120, 160];
 
 /**
- * Inlines one of the renderer's modules into the page.
+ * Inlines one of the renderer's modules into the page, in a scope of its own
+ * (issue #102).
  *
- * The modules import only each other and export only functions, so dropping
- * both keywords and concatenating them in dependency order produces one
- * script with the same behaviour. Nothing is rewritten beyond that: the page
- * runs the same statements the terminal runs.
+ * Concatenating the modules into one script broke twice without a test
+ * noticing: two modules declaring the same private helper is a SyntaxError
+ * that stops the whole page, and a name imported from a module the page did
+ * not inline is a ReferenceError. So each module becomes a function that
+ * returns its exports, its imports read those of the modules before it, and a
+ * Node builtin reads an empty object: the page never reaches the code that
+ * touches a disk or a terminal, and if it did it would fail on that call
+ * rather than on load. Nothing else is rewritten: the page runs the same
+ * statements the terminal runs.
  */
 function inlineModule(relPath, { drop = [] } = {}) {
   // Normalised on the way in, because a Windows checkout hands back CRLF and
@@ -60,12 +66,49 @@ function inlineModule(relPath, { drop = [] } = {}) {
     if (!source.includes(wanted)) throw new Error(`${relPath}: nothing to drop matching ${wanted.slice(0, 40)}`);
     source = source.replace(wanted, "");
   }
-  const lines = source.split("\n").filter((line) => !/^import\s/.test(line));
-  const body = lines.join("\n").replace(/^export (function|const|class) /gm, "$1 ");
-  if (/\bimport\s|\bexport\s|node:/.test(body)) {
-    throw new Error(`${relPath}: an import, an export or a node builtin survived inlining`);
+  const exported = [];
+  const body = source
+    .split("\n")
+    .map((line) => {
+      const named = line.match(/^import\s*\{([^}]*)\}\s*from\s*"([^"]+)";\s*$/);
+      const whole = line.match(/^import\s+(\w+)\s+from\s*"([^"]+)";\s*$/);
+      if (!named && !whole) {
+        if (/^import\s/.test(line)) throw new Error(`${relPath}: an import the page cannot read: ${line}`);
+        const decl = line.match(/^export\s+(?:async\s+)?(function\*?|const|let|class)\s+(\w+)/);
+        if (decl) {
+          exported.push(decl[2]);
+          return line.replace(/^export\s+/, "");
+        }
+        if (/^export\s/.test(line)) throw new Error(`${relPath}: an export the page cannot read: ${line}`);
+        return line;
+      }
+      const from = (named ?? whole)[2];
+      const target = from.startsWith("node:") ? "{}" : `__modules[${JSON.stringify(path.posix.join(path.posix.dirname(relPath), from))}]`;
+      if (whole) return `const ${whole[1]} = ${target};`;
+      const names = named[1].split(",").map((n) => n.trim()).filter(Boolean).map((n) => n.replace(/\s+as\s+/, ": "));
+      return `const { ${names.join(", ")} } = ${target};`;
+    })
+    .join("\n");
+  return { relPath, exported, code: `__modules[${JSON.stringify(relPath)}] = (() => {\n${body}\nreturn { ${exported.join(", ")} };\n})();` };
+}
+
+/**
+ * The modules in dependency order, each in its own scope, then the exports of
+ * the ones the page calls into, as names the page script can use.
+ */
+function inlineModules(list, { expose }) {
+  const parts = list.map(([relPath, opts]) => inlineModule(relPath, opts));
+  const seen = new Set();
+  for (const part of parts) {
+    for (const line of part.code.matchAll(/__modules\["([^"]+)"\]/g)) {
+      if (line[1] !== part.relPath && !seen.has(line[1])) throw new Error(`${part.relPath} needs ${line[1]}, which is not inlined before it`);
+    }
+    seen.add(part.relPath);
   }
-  return body;
+  const exposed = parts
+    .filter((part) => expose.includes(part.relPath))
+    .map((part) => `const { ${part.exported.join(", ")} } = __modules[${JSON.stringify(part.relPath)}];`);
+  return ["const __modules = {};", ...parts.map((part) => part.code), ...exposed].join("\n\n");
 }
 
 /** One session's segments, in both glyph modes. */
@@ -112,11 +155,16 @@ const registry = SEGMENTS.map(({ key, line, order, priority, colour, source }) =
 const pooledKeys = new Set(pools.nerd.map((s) => s.key));
 const missingContent = registry.filter((r) => !pooledKeys.has(r.key)).map((r) => r.key);
 
-const modules = [
-  inlineModule("src/theme.js"),
-  inlineModule("src/layout.js"),
-  inlineModule("src/arrangement.js"),
-  inlineModule("src/preview/ansiToSvg.js", {
+const modules = inlineModules(
+  [
+    ["src/data/wide.js"],
+    ["src/contrast.js"],
+    ["src/segments.js"],
+    ["src/copilotSettings.js"],
+    ["src/theme.js"],
+    ["src/layout.js"],
+    ["src/arrangement.js"],
+    ["src/preview/ansiToSvg.js", {
     drop: [
       `/**
  * The extracted outlines this module draws with, read from disk.
@@ -132,8 +180,10 @@ export function loadGlyphs() {
       `/** The converter every existing caller uses, over the committed outlines. */
 export const ansiToSvg = createAnsiToSvg(loadGlyphs());`,
     ],
-  }),
-].join("\n\n");
+  }],
+  ],
+  { expose: ["src/theme.js", "src/layout.js", "src/arrangement.js", "src/preview/ansiToSvg.js"] }
+);
 
 const presetCards = PRESETS.map(
   (p) => `      <article class="preset${p.conflicts.length ? " preset--conflict" : ""}" data-preset="${escapeHtml(p.id)}">
