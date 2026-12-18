@@ -67,6 +67,7 @@ function inlineModule(relPath, { drop = [] } = {}) {
     source = source.replace(wanted, "");
   }
   const exported = [];
+  const imported = [];
   const body = source
     .split("\n")
     .map((line) => {
@@ -74,7 +75,12 @@ function inlineModule(relPath, { drop = [] } = {}) {
       const whole = line.match(/^import\s+(\w+)\s+from\s*"([^"]+)";\s*$/);
       if (!named && !whole) {
         if (/^import\s/.test(line)) throw new Error(`${relPath}: an import the page cannot read: ${line}`);
-        const decl = line.match(/^export\s+(?:async\s+)?(function\*?|const|let|class)\s+(\w+)/);
+        // `export let` would be read once, not live, and `export const a, b`
+        // would export only `a`: neither is in these modules, so both refuse.
+        if (/^export\s+let\s/.test(line) || /^export\s+const\s+\w+\s*=[^;]*,\s*\w+\s*=/.test(line)) {
+          throw new Error(`${relPath}: an export the page cannot read: ${line}`);
+        }
+        const decl = line.match(/^export\s+(?:async\s+)?(function\*?|const|class)\s+(\w+)/);
         if (decl) {
           exported.push(decl[2]);
           return line.replace(/^export\s+/, "");
@@ -83,13 +89,19 @@ function inlineModule(relPath, { drop = [] } = {}) {
         return line;
       }
       const from = (named ?? whole)[2];
-      const target = from.startsWith("node:") ? "{}" : `__modules[${JSON.stringify(path.posix.join(path.posix.dirname(relPath), from))}]`;
-      if (whole) return `const ${whole[1]} = ${target};`;
-      const names = named[1].split(",").map((n) => n.trim()).filter(Boolean).map((n) => n.replace(/\s+as\s+/, ": "));
+      const resolved = from.startsWith("node:") ? null : path.posix.join(path.posix.dirname(relPath), from);
+      const target = resolved ? `__modules[${JSON.stringify(resolved)}]` : "{}";
+      if (whole) {
+        if (resolved) throw new Error(`${relPath}: a default import the page cannot read: ${line}`);
+        return `const ${whole[1]} = ${target};`;
+      }
+      const list = named[1].split(",").map((n) => n.trim()).filter(Boolean);
+      if (resolved) imported.push({ from: resolved, names: list.map((n) => n.split(/\s+as\s+/)[0]) });
+      const names = list.map((n) => n.replace(/\s+as\s+/, ": "));
       return `const { ${names.join(", ")} } = ${target};`;
     })
     .join("\n");
-  return { relPath, exported, code: `__modules[${JSON.stringify(relPath)}] = (() => {\n${body}\nreturn { ${exported.join(", ")} };\n})();` };
+  return { relPath, exported, imported, code: `__modules[${JSON.stringify(relPath)}] = (() => {\n${body}\nreturn { ${exported.join(", ")} };\n})();` };
 }
 
 /**
@@ -98,12 +110,16 @@ function inlineModule(relPath, { drop = [] } = {}) {
  */
 function inlineModules(list, { expose }) {
   const parts = list.map(([relPath, opts]) => inlineModule(relPath, opts));
-  const seen = new Set();
+  const seen = new Map();
   for (const part of parts) {
-    for (const line of part.code.matchAll(/__modules\["([^"]+)"\]/g)) {
-      if (line[1] !== part.relPath && !seen.has(line[1])) throw new Error(`${part.relPath} needs ${line[1]}, which is not inlined before it`);
+    for (const { from, names } of part.imported) {
+      const source = seen.get(from);
+      if (!source) throw new Error(`${part.relPath} needs ${from}, which is not inlined before it`);
+      // A name a `drop` chunk took away would otherwise arrive as undefined.
+      const absent = names.filter((name) => !source.exported.includes(name));
+      if (absent.length) throw new Error(`${part.relPath} imports ${absent.join(", ")} from ${from}, which does not export it here`);
     }
-    seen.add(part.relPath);
+    seen.set(part.relPath, part);
   }
   const exposed = parts
     .filter((part) => expose.includes(part.relPath))

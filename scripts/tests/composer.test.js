@@ -3,7 +3,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
 import { test } from "../test-harness.js";
 import { PRESETS } from "../composer-presets.js";
@@ -63,7 +63,8 @@ await test("the inlined renderer carries no import, export or node builtin", () 
 });
 
 await test("every name the inlined files import is declared on the page (specs/082)", () => {
-  // The generator drops import lines, so a name imported from a file it does
+  // A cheap static check; the case after it, which runs the page, is the
+  // real guard. A name imported from a file the generator does not inline
   // not inline is a ReferenceError the moment the page draws a bar.
   const html = readFileSync(PAGE, "utf8");
   const script = html.slice(html.indexOf('<script type="module">'), html.lastIndexOf("</script>"));
@@ -116,12 +117,19 @@ globalThis.document = stub();
 globalThis.localStorage = { getItem: () => null, setItem() {} };
 globalThis.addEventListener = () => {};
 Object.defineProperty(globalThis, "navigator", { value: { clipboard: { writeText: async () => {} } }, configurable: true });
+// A browser has no process: the page must load on its own shim.
+delete globalThis.process;
 await import("./page.mjs");
 `
   );
   try {
-    const run = spawnSync(process.execPath, [runner], { encoding: "utf8", cwd: dir });
-    const error = (run.stderr.match(/^\w*Error:.*$/m) ?? [run.stderr.trim()])[0];
+    // A timeout, so a page that loops on the stand-in document fails the case
+    // instead of hanging the job.
+    const run = spawnSync(process.execPath, [runner], { encoding: "utf8", cwd: dir, timeout: 30_000 });
+    assert.equal(run.error, undefined, `the page could not be run: ${run.error?.message}`);
+    assert.equal(run.signal, null, `the page's script did not finish (${run.signal})`);
+    const stderr = run.stderr ?? "";
+    const error = (stderr.match(/^\w*Error:.*$/m) ?? [stderr.trim()])[0];
     assert.equal(run.status, 0, `the page's script threw: ${error}`);
   } finally {
     rmSync(dir, { recursive: true, force: true });
