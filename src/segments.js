@@ -262,3 +262,39 @@ export const SEGMENT_ABOUT = {
   help: "The ? at the right end of line 3: opens the help page that ships with the statusline, in your browser, in your language.",
   rtk: "The share of tokens rtk has saved, a lifetime average across everything it has proxied rather than a figure for this session.",
 };
+
+/**
+ * What a linked chip says on hover (specs/082-link-hints). A terminal cannot
+ * raise a tooltip, but iTerm2, WezTerm, Ghostty and others show a link's
+ * address when the pointer rests on it, so a fragment on the address is the
+ * one place a few words can ride. Short and in words, because it is read as
+ * part of a URL. Only for https links: a fragment means nothing to the file
+ * and terminal-tab links, and could break them.
+ */
+export const SEGMENT_HINT = {
+  repo: "repository on GitHub",
+  branch: "this branch on GitHub",
+  pr: "pull request for this branch",
+  ci: "workflow runs for this branch",
+  alerts: "open Dependabot and code-scanning alerts",
+  issues: "open issues, pull requests not counted",
+  fiveHour: "5-hour usage window and its reset",
+  sevenDay: "7-day usage window and its reset",
+  weeklyModels: "weekly usage per model",
+  usageCredits: "monthly usage credits used",
+  aiCredits: "Copilot AI credits this session",
+  codexWindow: "Codex usage window",
+  codexCredits: "Codex credit balance",
+};
+
+/**
+ * The address with the segment's hint as its fragment, or the address as it
+ * was: not https, already carrying a fragment, no hint for the key, or hints
+ * switched off with CLAUDE_STATUSLINE_LINK_HINTS=off.
+ */
+export function withHint(url, key, env = process.env) {
+  const hint = SEGMENT_HINT[key];
+  if (!hint || typeof url !== "string" || !/^https:\/\//.test(url) || url.includes("#")) return url;
+  if (String(env.CLAUDE_STATUSLINE_LINK_HINTS ?? "").toLowerCase() === "off") return url;
+  return `${url}#${hint.replace(/ /g, "-").replace(/[^A-Za-z0-9._~!$&'()*+,;=:@/?-]/g, (c) => encodeURIComponent(c))}`;
+}

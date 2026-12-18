@@ -139,4 +139,20 @@ await test("the issues answer: a count, issues off, a repository GitHub does not
   assert.equal(parseIssuesAnswer(answer({ hasIssuesEnabled: true, issues: {} })).state, "failed");
   assert.equal(parseIssuesAnswer("", "HTTP 502").state, "failed");
   assert.equal(parseIssuesAnswer("not json").state, "failed");
+await test("a linked https chip carries its hint as the fragment, and the switch takes it off (specs/082)", async () => {
+  const { withHint } = await import("../../src/segments.js");
+  assert.equal(withHint("https://github.com/o/r/issues", "issues", {}), "https://github.com/o/r/issues#open-issues,-pull-requests-not-counted");
+  assert.equal(withHint("https://github.com/o/r/issues", "issues", { CLAUDE_STATUSLINE_LINK_HINTS: "off" }), "https://github.com/o/r/issues");
+  assert.equal(withHint("file:///tmp/x", "repo", {}), "file:///tmp/x", "only https links");
+  assert.equal(withHint("https://x.test/#a", "repo", {}), "https://x.test/#a", "an existing fragment stays");
+  assert.equal(withHint("https://x.test/", "dir", {}), "https://x.test/", "no hint, no fragment");
+  const was = process.env.CLAUDE_STATUSLINE_LINK_HINTS;
+  delete process.env.CLAUDE_STATUSLINE_LINK_HINTS;
+  let raw;
+  try {
+    raw = renderPayload({ ...fullPayload({ now: NOW }), cwd: "/tmp/their-project" }, { sources: sources(null, { getIssues: () => ({ open: 3 }) }), trackChanges: false, now: NOW, maxWidth: 300, maxHeight: 40 });
+  } finally {
+    if (was !== undefined) process.env.CLAUDE_STATUSLINE_LINK_HINTS = was;
+  }
+  assert.match(raw, /\/issues#open-issues,-pull-requests-not-counted\x07/);
 });

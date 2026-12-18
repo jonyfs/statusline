@@ -1,4 +1,5 @@
 import { WIDE } from "./data/wide.js";
+import { withHint } from "./segments.js";
 import { chipColours, contrastRatio, lightenOklch, readableOn, toOklch, HIGH } from "./contrast.js";
 
 export const PALETTES = {
@@ -500,7 +501,7 @@ export function renderRow(palette, segments, { asciiArrows = false, width = null
     // they were: the mark survives `NO_COLOR`, and it does not borrow the
     // meaning of another colour.
     if (seg.emphasis) label = `\x1b[1m\x1b[4m${label}\x1b[22m\x1b[24m`;
-    const text = seg.url ? link(seg.url, label) : label;
+    const text = seg.url ? link(withHint(seg.url, seg.key), label) : label;
     return { segFg, segBg, text, group: seg.group ?? null, alignRight: seg.alignRight === true };
   });
 

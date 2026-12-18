@@ -9,7 +9,8 @@ import { PAYLOAD, SOURCES, FIXED_NOW, RENDER_OPTIONS } from "../composer-fixture
 
 export const WIDTHS = [80, 100, 144, 200];
 
-const PINNED = { TERM: "xterm", COLORTERM: "truecolor" };
+// Link hints (specs/082) off: the hashes predate them and are about runs mode.
+const PINNED = { TERM: "xterm", COLORTERM: "truecolor", CLAUDE_STATUSLINE_LINK_HINTS: "off" };
 const CLEARED = [
   "TERM_PROGRAM", "KITTY_WINDOW_ID", "WT_SESSION", "VTE_VERSION", "COLORFGBG", "TMUX", "NO_COLOR",
   // Every setting the bar reads, so a developer's shell cannot move a hash.

@@ -60,6 +60,11 @@ process.env.USERPROFILE = suiteHome;
 // cases pass their own behaviour and their own temporary repositories.
 process.env.CLAUDE_STATUSLINE_UPDATES = "off";
 
+// Link hints (specs/082) put a fragment on every https link, which every case
+// that asserts an address would otherwise have to spell. The hint cases turn
+// them on around their own render.
+process.env.CLAUDE_STATUSLINE_LINK_HINTS = "off";
+
 const testDir = fileURLToPath(new URL("./tests/", import.meta.url));
 
 console.log(`\nstatusline smoke test — ${process.platform} / node ${process.version}\n`);
