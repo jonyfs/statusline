@@ -127,6 +127,7 @@ export const SOURCES = {
     threads: 3,
   }),
   getAlerts: () => ({ dependabot: 2, codeScanning: 0, total: 2 }),
+  getIssues: () => ({ open: 7 }),
   // MCP servers and the skill count (specs/075), fixed so the chips pool.
   getMcpServers: () => ({ count: 4, names: ["github", "playwright", "slack", "docs"] }),
   // The help page (specs/078), a fixed path so the chip pools.

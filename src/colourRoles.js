@@ -37,6 +37,7 @@ export const SEGMENT_COLOURS = {
   prReview: { fill: ["open"] },
   prSize: { fill: ["neutral"] },
   alerts: { fill: ["attention"] },
+  issues: { fill: ["neutral"] },
   branchAge: { fill: ["neutral"] },
   worktree: { fill: ["neutral"] },
   conflicts: { fill: ["critical"] },

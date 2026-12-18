@@ -78,6 +78,7 @@
       prSize: { t: "Size and age", b: "Lines added and removed, the number of files, and how long ago the request was opened." },
       ci: { t: "CI", b: "The last workflow run for this branch: running, passed, failed or skipped. It disappears when the answer is more than a minute old, because an old green tick is worse than none. Click it to open the runs for this branch." },
       alerts: { t: "Security alerts", b: "Open Dependabot and code-scanning alerts in the repository, checked once an hour. Nothing shows when you have no permission to read them." },
+      issues: { t: "Open issues", b: "Open issues in the repository, pull requests not counted, checked every ten minutes. Click it to see them all on GitHub. Nothing shows at zero or when issues are turned off." },
       gates: { t: "Git hooks", b: "How many git hooks are running in this repository's worktrees. Each one gets its own row after the bar when there is room." },
       update: { t: "Statusline update", b: "The statusline's own update state, at the right end of line 1: an update is ready, was applied this session, or could not be applied. Run `doctor` for the details." },
       skills: { t: "Skills", b: "The skills shaping this session, newest first. The one running now is in bold with how long it has run, such as `ship 12m`. The last one that finished carries `✓` or `✗` for how it ended. `· 7 used` counts every distinct skill the session has used when the chip lists fewer." },

@@ -51,6 +51,7 @@ const EXAMPLES = {
   prSize: [["neutral", null, "+412 −87 · 23f · 2d"]],
   ci: [["neutral", "ciPass", "CI"]],
   alerts: [["attention", "conflict", "alerts 2"]],
+  issues: [["neutral", "issue", "issues 7"]],
   gates: [["attention", "gateRunning", "2 gates"]],
   update: [["neutral", "updateReady", ""]],
   skills: [["skills", "skills", "ship 12m  ✓ review · 7 used"]],

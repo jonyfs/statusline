@@ -95,6 +95,7 @@ const noSources = {
   getSessionTotals: () => null,
   // The repository's alerts and the branch's standing (specs/074).
   getAlerts: () => null,
+  getIssues: () => null,
   getBranchMeta: () => null,
   // MCP servers and the skill count (specs/075).
   getMcpServers: () => null,

@@ -86,6 +86,14 @@ await test("width sheds the failing check's name and the request's files and age
   assert.ok(shed, "the failing check's name goes before its count");
 });
 
+await test("the open issues draw on line 1 with a link to the issue list, and nothing at zero", () => {
+  const src = sources(null, { getIssues: () => ({ open: 12 }) });
+  assert.match(render(src).split("\n")[0], /issues 12/);
+  const raw = renderPayload({ ...fullPayload({ now: NOW }), cwd: "/tmp/their-project" }, { sources: src, trackChanges: false, now: NOW, maxWidth: 300, maxHeight: 40 });
+  assert.match(raw, /\x1b\]8;;https:\/\/[^\x07\x1b]*\/issues(\x07|\x1b\\)/, "the chip links to the repository's issues");
+  assert.doesNotMatch(render(sources(null, { getIssues: () => null })), /issues \d/);
+});
+
 await test("the alerts draw in the attention role with a link, and the branch's age after its state", () => {
   const src = sources(null, {
     getAlerts: () => ({ dependabot: 2, codeScanning: 1, total: 3 }),
@@ -118,4 +126,17 @@ await test("the doctor has a row for each, with the figures in words", () => {
   assert.match(by.prSize.value, /\+412 -87, 23 files/);
   assert.match(by.alerts.value, /2 dependabot/);
   assert.match(by.branchAge.value, /first commit past main/);
+});
+
+await test("the issues answer: a count, issues off, a repository GitHub does not know, and a broken reply (specs/081)", async () => {
+  const { parseIssuesAnswer } = await import("../../src/git.js");
+  const answer = (repository) => JSON.stringify({ data: { repository } });
+  assert.deepEqual(parseIssuesAnswer(answer({ hasIssuesEnabled: true, issues: { totalCount: 4 } })), { state: "found", value: { open: 4 } });
+  assert.deepEqual(parseIssuesAnswer(answer({ hasIssuesEnabled: true, issues: { totalCount: 0 } })), { state: "found", value: { open: 0 } });
+  assert.equal(parseIssuesAnswer(answer({ hasIssuesEnabled: false, issues: { totalCount: 3 } })).state, "none");
+  const missing = JSON.stringify({ data: { repository: null }, errors: [{ type: "NOT_FOUND", message: "Could not resolve to a Repository with the name 'o/r'." }] });
+  assert.equal(parseIssuesAnswer(missing, "gh: Could not resolve to a Repository").state, "none", "cached, so it is not asked again every few minutes");
+  assert.equal(parseIssuesAnswer(answer({ hasIssuesEnabled: true, issues: {} })).state, "failed");
+  assert.equal(parseIssuesAnswer("", "HTTP 502").state, "failed");
+  assert.equal(parseIssuesAnswer("not json").state, "failed");
 });

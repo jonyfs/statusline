@@ -189,6 +189,7 @@ export const PRESETS = [
         prReview: { line: 1, order: 43 },
         prSize: { line: 1, order: 44 },
         alerts: { line: 1, order: 46 },
+        issues: { line: 1, order: 46.5 },
         branchAge: { line: 1, order: 21 },
         sessionTokens: { line: 1, order: 89.2 },
         help: { line: 1, order: 99 },
