@@ -474,6 +474,11 @@ export function probeAlertsResult(cwd, timeout = 10000) {
   return { state: "found", value: { dependabot: dependabot ?? 0, codeScanning: codeScanning ?? 0, total } };
 }
 
+/** Whether `url` is a github.com repository, the one host `gh api` is asked about here. */
+export function isGithubRemote(url) {
+  return typeof url === "string" && /^https:\/\/github\.com\//i.test(url);
+}
+
 /**
  * The repository's open issues (specs/081): one GraphQL call that answers
  * the count GitHub shows on its Issues tab, pull requests excluded, which
@@ -482,9 +487,8 @@ export function probeAlertsResult(cwd, timeout = 10000) {
  * answer for a stranger's repository there.
  */
 export function probeIssuesResult(cwd, timeout = 5000) {
-  const url = getRemoteUrl(cwd);
   const slug = repoSlug(cwd);
-  if (!slug || typeof url !== "string" || !/^https:\/\/github\.com\//i.test(url)) return { state: "none", value: null };
+  if (!slug || !isGithubRemote(getRemoteUrl(cwd))) return { state: "none", value: null };
   try {
     // `-f`, not `-F`: `-F` turns an owner or name like `2048` into a number
     // and the query refuses it.
@@ -563,6 +567,10 @@ export function getAlerts(cwd, { now = Date.now() } = {}) {
 
 /** Open issues, from cache only, refreshed in the background every ten minutes. */
 export function getIssues(cwd, { now = Date.now() } = {}) {
+  // Another host is never asked, so there is no refresh worth starting: a
+  // cached `none` would otherwise start one, which exits at once, every few
+  // minutes for as long as the bar redraws.
+  if (!isGithubRemote(getRemoteUrl(cwd, { now }))) return null;
   const key = repoKey(cwd);
   const entry = readEntry(key, "issues");
   if (shouldRefresh("issues", entry, now)) spawnRefresh(key, "issues", cwd, { now });
