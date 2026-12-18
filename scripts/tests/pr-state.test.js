@@ -127,3 +127,16 @@ await test("the doctor has a row for each, with the figures in words", () => {
   assert.match(by.alerts.value, /2 dependabot/);
   assert.match(by.branchAge.value, /first commit past main/);
 });
+
+await test("the issues answer: a count, issues off, a repository GitHub does not know, and a broken reply (specs/081)", async () => {
+  const { parseIssuesAnswer } = await import("../../src/git.js");
+  const answer = (repository) => JSON.stringify({ data: { repository } });
+  assert.deepEqual(parseIssuesAnswer(answer({ hasIssuesEnabled: true, issues: { totalCount: 4 } })), { state: "found", value: { open: 4 } });
+  assert.deepEqual(parseIssuesAnswer(answer({ hasIssuesEnabled: true, issues: { totalCount: 0 } })), { state: "found", value: { open: 0 } });
+  assert.equal(parseIssuesAnswer(answer({ hasIssuesEnabled: false, issues: { totalCount: 3 } })).state, "none");
+  const missing = JSON.stringify({ data: { repository: null }, errors: [{ type: "NOT_FOUND", message: "Could not resolve to a Repository with the name 'o/r'." }] });
+  assert.equal(parseIssuesAnswer(missing, "gh: Could not resolve to a Repository").state, "none", "cached, so it is not asked again every few minutes");
+  assert.equal(parseIssuesAnswer(answer({ hasIssuesEnabled: true, issues: {} })).state, "failed");
+  assert.equal(parseIssuesAnswer("", "HTTP 502").state, "failed");
+  assert.equal(parseIssuesAnswer("not json").state, "failed");
+});

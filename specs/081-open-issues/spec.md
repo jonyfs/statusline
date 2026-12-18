@@ -20,6 +20,10 @@ opens GitHub on the repository's issue list.
   Pull requests are not counted (REST `open_issues_count` would include them).
 - Read from cache only; the detached refresh fills it every ten minutes
   (`MAX_AGE_MS.issues`, budget 5 s). Nothing during a redraw.
+- Only github.com remotes are asked (`gh api` queries its default host).
+  Owner and name go as strings (`-f`), so a name like `2048` works.
+- A repository GitHub does not know or the account cannot see (`NOT_FOUND`)
+  is cached as `none`, like issues switched off; other failures cache nothing.
 - Absent at zero, with issues switched off, outside a repository, or when
   `gh` fails (a failure caches nothing).
 - Glyphs: Nerd Font U+F41B (nf-oct-issue_opened, outline checked in

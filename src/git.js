@@ -437,7 +437,7 @@ export function probePrThreads(cwd, number, timeout = 5000) {
   try {
     const out = execFileSync(
       "gh",
-      ["api", "graphql", "-f", `query=query($o:String!,$n:String!,$p:Int!){repository(owner:$o,name:$n){pullRequest(number:$p){reviewThreads(first:100){nodes{isResolved}}}}}`, "-F", `o=${slug.owner}`, "-F", `n=${slug.name}`, "-F", `p=${number}`],
+      ["api", "graphql", "-f", `query=query($o:String!,$n:String!,$p:Int!){repository(owner:$o,name:$n){pullRequest(number:$p){reviewThreads(first:100){nodes{isResolved}}}}}`, "-f", `o=${slug.owner}`, "-f", `n=${slug.name}`, "-F", `p=${number}`],
       { cwd, timeout, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], windowsHide: true }
     );
     const nodes = JSON.parse(out)?.data?.repository?.pullRequest?.reviewThreads?.nodes;
@@ -477,26 +477,51 @@ export function probeAlertsResult(cwd, timeout = 10000) {
 /**
  * The repository's open issues (specs/081): one GraphQL call that answers
  * the count GitHub shows on its Issues tab, pull requests excluded, which
- * the REST `open_issues_count` folds in. A repository with issues switched
- * off answers `none`, which draws nothing; a network failure caches nothing.
+ * the REST `open_issues_count` folds in. Only a github.com remote is asked:
+ * `gh api` talks to its default host, so another host's `owner/name` would
+ * answer for a stranger's repository there.
  */
 export function probeIssuesResult(cwd, timeout = 5000) {
+  const url = getRemoteUrl(cwd);
   const slug = repoSlug(cwd);
-  if (!slug) return { state: "none", value: null };
+  if (!slug || typeof url !== "string" || !/^https:\/\/github\.com\//i.test(url)) return { state: "none", value: null };
   try {
+    // `-f`, not `-F`: `-F` turns an owner or name like `2048` into a number
+    // and the query refuses it.
     const out = execFileSync(
       "gh",
-      ["api", "graphql", "-f", "query=query($o:String!,$n:String!){repository(owner:$o,name:$n){hasIssuesEnabled issues(states:OPEN){totalCount}}}", "-F", `o=${slug.owner}`, "-F", `n=${slug.name}`],
+      ["api", "graphql", "-f", "query=query($o:String!,$n:String!){repository(owner:$o,name:$n){hasIssuesEnabled issues(states:OPEN){totalCount}}}", "-f", `o=${slug.owner}`, "-f", `n=${slug.name}`],
       { cwd, timeout, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], windowsHide: true }
     );
-    const repo = JSON.parse(out)?.data?.repository;
-    if (!repo) return { state: "failed", value: null };
-    if (repo.hasIssuesEnabled === false) return { state: "none", value: null };
-    const open = repo.issues?.totalCount;
-    return typeof open === "number" ? { state: "found", value: { open } } : { state: "failed", value: null };
-  } catch {
-    return { state: "failed", value: null };
+    return parseIssuesAnswer(out);
+  } catch (err) {
+    // `gh` exits 1 on a GraphQL error but still prints the answer.
+    return parseIssuesAnswer(err?.stdout, String(err?.stderr ?? ""));
   }
+}
+
+/**
+ * Reads the answer of the issues query. A repository GitHub does not know,
+ * or one the account cannot see, is an answer (`none`, cached, so it is not
+ * asked again for ten minutes); issues switched off is too. Anything else is
+ * a failure, which caches nothing.
+ */
+export function parseIssuesAnswer(stdout, stderr = "") {
+  let body = null;
+  try {
+    body = typeof stdout === "string" && stdout.trim() ? JSON.parse(stdout) : null;
+  } catch {
+    body = null;
+  }
+  const notFound =
+    (Array.isArray(body?.errors) && body.errors.some((e) => e?.type === "NOT_FOUND")) ||
+    /Could not resolve to a Repository/i.test(stderr);
+  if (notFound) return { state: "none", value: null };
+  const repo = body?.data?.repository;
+  if (!repo) return { state: "failed", value: null };
+  if (repo.hasIssuesEnabled === false) return { state: "none", value: null };
+  const open = repo.issues?.totalCount;
+  return typeof open === "number" ? { state: "found", value: { open } } : { state: "failed", value: null };
 }
 
 /**
