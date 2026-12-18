@@ -99,8 +99,11 @@ export function getRemoteUrl(cwd, { now = Date.now() } = {}) {
   const entry = readEntry(key, "remote");
   if (entry && now - entry.at <= MAX_AGE_MS.remote) return entry.value;
 
-  const remote = normalizeRemoteToHttps(gitText(["remote", "get-url", "origin"], cwd));
-  writeEntry(key, "remote", remote, { now });
+  const { text, timedOut } = runGit(["remote", "get-url", "origin"], cwd);
+  const remote = normalizeRemoteToHttps(text);
+  // A git that ran out of time said nothing about the remote: caching that
+  // null would hide every GitHub figure of this repository for a day.
+  if (!timedOut) writeEntry(key, "remote", remote, { now });
   return remote;
 }
 
@@ -474,6 +477,11 @@ export function probeAlertsResult(cwd, timeout = 10000) {
   return { state: "found", value: { dependabot: dependabot ?? 0, codeScanning: codeScanning ?? 0, total } };
 }
 
+/** Whether `url` is a github.com repository, the one host `gh api` is asked about here. */
+export function isGithubRemote(url) {
+  return typeof url === "string" && /^https:\/\/github\.com\//i.test(url);
+}
+
 /**
  * The repository's open issues (specs/081): one GraphQL call that answers
  * the count GitHub shows on its Issues tab, pull requests excluded, which
@@ -482,9 +490,8 @@ export function probeAlertsResult(cwd, timeout = 10000) {
  * answer for a stranger's repository there.
  */
 export function probeIssuesResult(cwd, timeout = 5000) {
-  const url = getRemoteUrl(cwd);
   const slug = repoSlug(cwd);
-  if (!slug || typeof url !== "string" || !/^https:\/\/github\.com\//i.test(url)) return { state: "none", value: null };
+  if (!slug || !isGithubRemote(getRemoteUrl(cwd))) return { state: "none", value: null };
   try {
     // `-f`, not `-F`: `-F` turns an owner or name like `2048` into a number
     // and the query refuses it.
@@ -562,7 +569,13 @@ export function getAlerts(cwd, { now = Date.now() } = {}) {
 }
 
 /** Open issues, from cache only, refreshed in the background every ten minutes. */
-export function getIssues(cwd, { now = Date.now() } = {}) {
+export function getIssues(cwd, { now = Date.now(), remoteUrl } = {}) {
+  // Another host is never asked, so there is no refresh worth starting: a
+  // cached `none` would otherwise start one, which exits at once, every five
+  // minutes (half of MAX_AGE_MS.issues) for as long as the bar redraws. The
+  // payload's own repository address answers without running git; the
+  // remote is read only when the payload has none.
+  if (!isGithubRemote(remoteUrl ?? getRemoteUrl(cwd, { now }))) return null;
   const key = repoKey(cwd);
   const entry = readEntry(key, "issues");
   if (shouldRefresh("issues", entry, now)) spawnRefresh(key, "issues", cwd, { now });
