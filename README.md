@@ -1763,7 +1763,7 @@ own chip so a narrow line drops them one at a time: `mergeable`, `behind`, `conf
 checks as `✓5 ✗1 ●2` with the first failure's name; `2 awaiting · 3 threads`, the reviewers asked
 who have not answered and the review threads still unresolved; `+412 −87 · 23f · 2d`, the size
 and the age. `alerts 2` is the repository's open Dependabot and code-scanning alerts, refreshed
-hourly and absent where the endpoints refuse. `issues 7` is the repository's open issues, pull
+hourly and absent where the endpoints refuse. `7 issues` is the repository's open issues, pull
 requests not counted, refreshed every ten minutes, absent at zero or where issues are off; a
 click opens the issue list on GitHub. After the branch's state, `14d` is how long since
 its first commit past the default branch; on the default branch itself the chip turns red and
