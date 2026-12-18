@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { readFileSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { test } from "../test-harness.js";
@@ -61,7 +63,8 @@ await test("the inlined renderer carries no import, export or node builtin", () 
 });
 
 await test("every name the inlined files import is declared on the page (specs/082)", () => {
-  // The generator drops import lines, so a name imported from a file it does
+  // A cheap static check; the case after it, which runs the page, is the
+  // real guard. A name imported from a file the generator does not inline
   // not inline is a ReferenceError the moment the page draws a bar.
   const html = readFileSync(PAGE, "utf8");
   const script = html.slice(html.indexOf('<script type="module">'), html.lastIndexOf("</script>"));
@@ -79,16 +82,58 @@ await test("every name the inlined files import is declared on the page (specs/0
       }
     }
   }
-  // Already undeclared on main before specs/082, left for their own fix: the
-  // generator inlines neither contrast.js, data/wide.js, segments.js nor
-  // copilotSettings.js. Listed so that no new name joins them unnoticed.
-  const KNOWN = new Set([
-    "src/theme.js: WIDE", "src/theme.js: chipColours", "src/theme.js: contrastRatio", "src/theme.js: lightenOklch",
-    "src/theme.js: readableOn", "src/theme.js: toOklch", "src/theme.js: HIGH",
-    "src/layout.js: PRIORITY_BANDS", "src/layout.js: copilotPadding",
-  ]);
-  const fresh = missing.filter((m) => !KNOWN.has(m));
-  assert.deepEqual(fresh, [], `used on the page but never declared: ${fresh.join(", ")}`);
+  assert.deepEqual(missing, [], `used on the page but never declared: ${missing.join(", ")}`);
+});
+
+await test("the page's script loads and runs, not only reads right (issue #102)", async () => {
+  // Reading the page found nothing while it threw on load: two inlined
+  // modules declared the same helper, a SyntaxError that stopped everything.
+  // So the script is run, against a document that answers every question
+  // with another stand-in, and it must load without throwing.
+  const html = readFileSync(PAGE, "utf8");
+  const script = html.slice(html.indexOf('<script type="module">') + '<script type="module">'.length, html.lastIndexOf("</script>"));
+  const dir = mkdtempSync(path.join(os.tmpdir(), "composer-page-"));
+  const file = path.join(dir, "page.mjs");
+  writeFileSync(file, script);
+  // In a process of its own: the page writes to process.env as it draws, and
+  // that must not reach the cases that run after this one.
+  const runner = path.join(dir, "run.mjs");
+  writeFileSync(
+    runner,
+    `const stub = () =>
+  new Proxy(function () {}, {
+    get(t, k) {
+      if (k === Symbol.toPrimitive) return () => "";
+      if (k === Symbol.iterator) return function* () {};
+      if (k === "length") return 0;
+      if (k === "then" || typeof k === "symbol") return undefined;
+      return t[k] ?? (t[k] = stub());
+    },
+    set(t, k, v) { t[k] = v; return true; },
+    apply: () => stub(),
+    construct: () => stub(),
+  });
+globalThis.document = stub();
+globalThis.localStorage = { getItem: () => null, setItem() {} };
+globalThis.addEventListener = () => {};
+Object.defineProperty(globalThis, "navigator", { value: { clipboard: { writeText: async () => {} } }, configurable: true });
+// A browser has no process: the page must load on its own shim.
+delete globalThis.process;
+await import("./page.mjs");
+`
+  );
+  try {
+    // A timeout, so a page that loops on the stand-in document fails the case
+    // instead of hanging the job.
+    const run = spawnSync(process.execPath, [runner], { encoding: "utf8", cwd: dir, timeout: 30_000 });
+    assert.equal(run.error, undefined, `the page could not be run: ${run.error?.message}`);
+    assert.equal(run.signal, null, `the page's script did not finish (${run.signal})`);
+    const stderr = run.stderr ?? "";
+    const error = (stderr.match(/^\w*Error:.*$/m) ?? [stderr.trim()])[0];
+    assert.equal(run.status, 0, `the page's script threw: ${error}`);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 await test("every segment the bar can draw is on the page", () => {
