@@ -2,7 +2,13 @@
 
 <!--
 Sync Impact Report:
-- Version: 8.15.1 (IX clarified on 2026-11-26: PATCH. Links are the terminal's to open: the bar
+- Version: 8.16.0 (II extended on 2026-12-23: MINOR. The session's name joins line 2's subjects,
+  off by default and turned on by `CLAUDE_STATUSLINE_SESSION_NAME=on` or an arrangement. A segment
+  MAY declare in its registry row that it, a longer form of it, or its bare state mark is offered
+  only the columns the line has left after every other segment is placed. An offer never costs
+  another segment anything, and priority only orders the offers among themselves. Templates: no change needed. See
+  specs/083-statusline-info/.)
+- Previously, version 8.15.1 (IX clarified on 2026-11-26: PATCH. Links are the terminal's to open: the bar
   opens nothing, leaves folder links out over SSH, and the doctor MAY ask tmux for its version and
   terminal-features. See specs/080-linux-link-opening.)
 - Previously, version 8.15.0 (II and III clarified on 2026-11-09: MINOR. The width a redraw fits to is the
@@ -419,7 +425,9 @@ order:
   this session, divergence from upstream (ahead, behind), pull request (number, state, review
   state) and the CI conclusion
 - **Line 2 — what is shaping the work**: the active skills for the current session, the current
-  todo and the current activity. **The skills are this session's own**: a skill invoked inside a
+  todo, the current activity and, when the person turns it on, the session's own name as the
+  harness reports it, never one made up. The name MUST be off by default, since it can describe
+  private work on a screen that is shared. **The skills are this session's own**: a skill invoked inside a
   subagent belongs to that subagent's row and MUST NOT be counted here, since with four agents
   running the chip otherwise becomes a list of things the reader is not doing. **Running
   subagents MUST NOT be named on this line.** They were, briefly, with their tiers and ages, and
@@ -456,6 +464,13 @@ its line, its order within that line, its alignment, its priority and its colour
 MUST stay independent of priority, so a segment never moves sideways because a neighbour
 disappeared, and the eye can learn where to look. A segment defined only inside a render function
 is a segment whose narrow-terminal behaviour nobody chose.
+
+**A segment MAY take only spare columns, and its row says so.** A row's `spare` rule names what is
+offered (a longer form, the whole segment, or its bare state mark) and for which accounts. Offers are
+made after the line is fitted without them, highest priority first, and an offer that does not fit
+is dropped. An offer MUST NOT remove, shorten or recolour another segment, and MUST NOT open a line
+that has nothing else on it. This is the one case where a segment leaves the line before another
+with a lower priority (specs/083-statusline-info, FR-010).
 
 **Subagent rows are not statusline lines.** The rows drawn for running subagents come from a
 separate command with its own contract and its own tick. They MUST NOT count toward the three, and
@@ -991,4 +1006,4 @@ Claude settings location: `~/.claude/settings.json` or `~/.claude/settings.local
 
 **Repository State**: This constitution supersedes all other project guidelines. When in doubt, refer to Core Principles I–XII. Runtime integration guidance lives in `README.md` (user-facing) and `.claude/CLAUDE.md` (developer-facing).
 
-**Version**: 8.15.1 | **Ratified**: 2026-08-23 | **Last Amended**: 2026-11-26
+**Version**: 8.16.0 | **Ratified**: 2026-08-23 | **Last Amended**: 2026-12-23

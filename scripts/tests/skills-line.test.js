@@ -83,7 +83,7 @@ await test("the permission mode draws plan, auto and bypass, and nothing in the 
 await test("the MCP count draws before the vim mode, and the background count stays on the activity chip", () => {
   const out = render(sources(activity({ background: { shells: 1, agents: 1 } }), { getMcpServers: () => ({ count: 4, names: ["a", "b", "c", "d"] }) }));
   assert.match(out, /mcp 4/);
-  assert.match(out, /working · 2 bg/);
+  assert.match(out, /working · 1 agent · 1 shell/);
   assert.doesNotMatch(render(sources(activity(), { getMcpServers: () => null })), /mcp/);
 });
 

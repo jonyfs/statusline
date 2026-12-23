@@ -3,7 +3,9 @@
 Payloads and the plain text the renderer draws for them, for a program that
 embeds the renderer and wants to check its copy against this one.
 
-- `payloads/*.json`: status payloads. None needs a repository, a transcript or
+- `payloads/*.json`: status payloads. `cache.json` has a cold prompt cache, a hit ratio and a session
+  name. The name is not drawn: it is off by default, and with it on, line 2 has no other chip here
+  and a name never opens a line (specs/083-statusline-info). None needs a repository, a transcript or
   the clock, so the rows do not depend on the machine.
 - `expected/<payload>.<width>.txt`: the text of each line of the runs form
   (`CLAUDE_STATUSLINE_OUTPUT=runs`), trailing blanks trimmed, at 80, 100, 144

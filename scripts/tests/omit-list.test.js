@@ -34,11 +34,18 @@ await test("the list is read as names, without blanks or repeats", () => {
   assert.deepEqual(omittedKeys({ CLAUDE_STATUSLINE_OMIT: " , " }), []);
 });
 
+/** The segments off in this arrangement, less the ones the registry itself leaves off. */
+const turnedOff = (resolved) =>
+  resolved.placements
+    .filter((p) => !p.on && SEGMENTS.find((s) => s.key === p.key).on !== false)
+    .map((p) => p.key)
+    .sort();
+
 await test("an omitted segment is off, and nothing else in the arrangement moves (FR-001, FR-003)", () => {
   const env = { CLAUDE_STATUSLINE_OMIT: "dir,branch" };
   const layout = resolveLayout(process.cwd(), env);
   const resolved = resolveArrangement(SEGMENTS, layout.arrangement, layout.origin);
-  const off = resolved.placements.filter((p) => !p.on).map((p) => p.key).sort();
+  const off = turnedOff(resolved);
   assert.deepEqual(off, ["branch", "dir"]);
   const plain = resolveArrangement(SEGMENTS, null);
   for (const p of resolved.placements) {
@@ -106,7 +113,7 @@ await test("a layout file the arrangement would reject does not take the omit li
   const file = fileURLToPath(new URL("./fixtures/omit-layout-v2.json", import.meta.url));
   const layout = resolveLayout(process.cwd(), { CLAUDE_STATUSLINE_LAYOUT: file, CLAUDE_STATUSLINE_OMIT: "dir" });
   const resolved = resolveArrangement(SEGMENTS, layout.arrangement, layout.origin);
-  assert.deepEqual(resolved.placements.filter((p) => !p.on).map((p) => p.key), ["dir"]);
+  assert.deepEqual(turnedOff(resolved), ["dir"]);
   assert.match(String(layout.error), /not understood/);
 });
 
@@ -115,7 +122,7 @@ await test("a name that is an object property is reported, not swallowed", () =>
   const resolved = resolveArrangement(SEGMENTS, layout.arrangement, layout.origin);
   const names = resolved.ignored.map((i) => i.key).sort();
   assert.deepEqual(names, ["__proto__", "constructor"]);
-  assert.deepEqual(resolved.placements.filter((p) => !p.on).map((p) => p.key), ["dir"]);
+  assert.deepEqual(turnedOff(resolved), ["dir"]);
   assert.equal(({}).on, undefined, "nothing leaked onto Object.prototype");
 });
 

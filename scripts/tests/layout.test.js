@@ -5,6 +5,7 @@ import {
   terminalHeight,
   fitToWidth,
   alignColumns,
+  layLines,
   DEFAULT_WIDTH,
 } from "../../src/layout.js";
 
@@ -183,4 +184,100 @@ await test("a segment with variants shortens before it is dropped, after lower p
   assert.deepEqual(at(noLow - 1), ["top", "chip · aaaa"]);
   assert.deepEqual(at(noLow - 8), ["top", "chip"]);
   assert.deepEqual(at(rowWidth([row[0]])), ["top"]);
+});
+
+// specs/083-statusline-info: what the fit leaves over is offered, and only that.
+
+/** One line, fitted and then offered what is left. */
+const fitAndOffer = (row, width) => layLines([{ row, fitted: fitToWidth(row, width) }], width)[0];
+const keys = (row) => row.map((s) => s.key);
+const texts = (row) => row.map((s) => s.text);
+
+await test("a row with no spare rule fits as it always did", () => {
+  const row = [seg("a", 90, "aaaaaaaaaa"), seg("b", 50, "bbbbbbbbbb"), seg("c", 70, "cccccccccc")];
+  assert.deepEqual(keys(fitAndOffer(row, 33)), ["a", "b", "c"]);
+  assert.deepEqual(keys(fitAndOffer(row, 32)), ["a", "c"]);
+});
+
+await test("a chip offered a place enters only when every other chip keeps the form it had", () => {
+  const a = { ...seg("a", 80, "aaaaaaaaaa"), variants: ["aaaa"] };
+  const extra = { ...seg("x", 99, "xxxxxxxxxx"), variants: ["xxxx"], spare: { as: "enter" } };
+  const row = [extra, a];
+  assert.deepEqual(texts(fitAndOffer(row, 22)), ["xxxxxxxxxx", "aaaaaaaaaa"]);
+  assert.deepEqual(texts(fitAndOffer(row, 21)), ["xxxx", "aaaaaaaaaa"], "the offered chip takes its own shorter form");
+  assert.deepEqual(texts(fitAndOffer(row, 16)), ["xxxx", "aaaaaaaaaa"]);
+  // Priority 99 buys it nothing: it leaves before the other chip shortens.
+  assert.deepEqual(texts(fitAndOffer(row, 15)), ["aaaaaaaaaa"]);
+  assert.deepEqual(texts(fitAndOffer(row, 9)), ["aaaa"]);
+});
+
+await test("an offer never opens a row, and a chip with only a mark never enters the base fit", () => {
+  const extra = { ...seg("x", 99, "xx"), spare: { as: "enter" } };
+  assert.deepEqual(fitAndOffer([extra], 80), []);
+  const bare = { key: "m", priority: 80, color: "blue", mark: " * ", spare: { as: "mark" } };
+  assert.deepEqual(fitAndOffer([bare], 80), []);
+  assert.deepEqual(texts(fitAndOffer([seg("a", 50, "aa"), bare], 80)), ["aa", " * "]);
+  assert.deepEqual(texts(fitAndOffer([seg("a", 50, "aa"), bare], 6)), ["aa"]);
+});
+
+await test("the wider text is taken only by a chip that kept today's full text", () => {
+  const w = { ...seg("w", 60, "wwwwww"), variants: ["ww"], wide: "wwwwwwwwwwww", spare: { as: "widen" } };
+  const row = [seg("a", 80, "aaaaaa"), w, seg("b", 50, "bbbb")];
+  assert.deepEqual(texts(fitAndOffer(row, 25)), ["aaaaaa", "wwwwwwwwwwww", "bbbb"]);
+  assert.deepEqual(texts(fitAndOffer(row, 24)), ["aaaaaa", "wwwwww", "bbbb"]);
+  // `b` left first, and the room its leaving made is still too little.
+  assert.deepEqual(texts(fitAndOffer(row, 18)), ["aaaaaa", "wwwwww"]);
+  assert.deepEqual(texts(fitAndOffer(row, 10)), ["aaaaaa", "ww"], "a shortened chip is offered nothing");
+  assert.deepEqual(texts(fitAndOffer([{ ...w, wide: undefined }], 40)), ["wwwwww"]);
+});
+
+await test("the mark stands in for its chip, unless the chip it names is drawn", () => {
+  const state = { ...seg("s", 80, "ssssssssss"), mark: "s", spare: { as: "mark", unless: "r" } };
+  const ratio = seg("r", 60, "rrr");
+  const a = seg("a", 95, "aaaaaaaa");
+  assert.deepEqual(texts(fitAndOffer([a, state], 20)), ["aaaaaaaa", "ssssssssss"]);
+  assert.deepEqual(texts(fitAndOffer([a, state], 19)), ["aaaaaaaa", "s"]);
+  assert.deepEqual(texts(fitAndOffer([a, { ...state, text: undefined }, ratio], 40)), ["aaaaaaaa", "rrr"]);
+});
+
+await test("offers go to the highest priority first, and count the pinned chip and the group gaps", () => {
+  const hi = { ...seg("hi", 60, "hhhh"), spare: { as: "enter" } };
+  const lo = { ...seg("lo", 41, "llll"), spare: { as: "enter" } };
+  const a = seg("a", 80, "aaaa");
+  assert.deepEqual(keys(fitAndOffer([lo, a, hi], 10)), ["a", "hi"]);
+  assert.deepEqual(keys(fitAndOffer([lo, a, hi], 15)), ["lo", "a", "hi"]);
+  const pin = { ...seg("p", 40, "pp"), pinned: true };
+  assert.deepEqual(keys(fitAndOffer([a, hi, pin], 13)), ["a", "hi", "p"]);
+  assert.deepEqual(keys(fitAndOffer([a, hi, pin], 12)), ["a", "p"]);
+  const grouped = [{ ...a, group: "one" }, { ...hi, group: "two" }];
+  assert.deepEqual(keys(fitAndOffer(grouped, 12)), ["a"]);
+  assert.deepEqual(keys(fitAndOffer(grouped, 13)), ["a", "hi"]);
+});
+
+/** Several lines the way the bar lays them, as their texts. */
+const lay = (rows, width) => layLines(rows.map((row) => ({ row, fitted: fitToWidth(row, width) })), width).map(texts);
+const FIRST = seg("f", 90, "ffffffffff");
+
+await test("an offer leaves a line the padding its first chip has", () => {
+  const extra = { ...seg("x", 60, "xxxx"), spare: { as: "enter" } };
+  const line = [seg("a", 80, "aaaa"), extra];
+  // 11 columns padded, 5 for the offer: 15 is one short of both.
+  assert.deepEqual(lay([[FIRST], line], 16)[1], ["aaaa      ", "xxxx"]);
+  assert.deepEqual(lay([[FIRST], line], 15)[1], ["aaaa      "], "the padding stays and the offer goes");
+  assert.deepEqual(lay([[FIRST], line], 11)[1], ["aaaa      "]);
+  assert.deepEqual(lay([[FIRST], line], 10)[1], ["aaaa", "xxxx"], "no padding fitted, so none is held back");
+});
+
+await test("a first chip's longer form uses its own padding, and costs no other line the padding it had", () => {
+  const w = (wide) => ({ ...seg("w", 60, "www"), wide, spare: { as: "widen" } });
+  assert.deepEqual(lay([[FIRST], [w("wwwwww")]], 11)[1], ["wwwwww    "]);
+  // The longer form is now the widest first chip: a line with room follows it,
+  // and one without keeps the padding it already had.
+  const full = [seg("a", 80, "aaaa"), seg("b", 70, "bbbb")];
+  assert.deepEqual(lay([[FIRST], [w("wwwwwwwwwwwwww")], full], 16), [["ffffffffff    "], ["wwwwwwwwwwwwww"], ["aaaa      ", "bbbb"]]);
+});
+
+await test("an offered chip that opens its line takes the padding over", () => {
+  const extra = { ...seg("x", 60, "xx"), spare: { as: "enter" } };
+  assert.deepEqual(lay([[FIRST], [extra, seg("a", 80, "aaaa")]], 30)[1], ["xx        ", "aaaa"]);
 });

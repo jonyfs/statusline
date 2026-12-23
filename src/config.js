@@ -98,13 +98,47 @@ function readJson(file) {
  * has the environment variable above it.
  */
 export function resolveLayout(cwd = process.cwd(), env = process.env) {
-  return withOmitted(resolveLayoutFile(cwd, env), env);
+  return withOmitted(withSessionName(resolveLayoutFile(cwd, env), env), env);
 }
 
 /** The keys `CLAUDE_STATUSLINE_OMIT` names, in order, without blanks or repeats. */
 export function omittedKeys(env = process.env) {
   const raw = String(env.CLAUDE_STATUSLINE_OMIT ?? "");
   return [...new Set(raw.split(",").map((s) => s.trim()).filter(Boolean))];
+}
+
+const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+
+/** Whether the arrangement code applies this file rather than stepping aside from it as a whole. */
+const isUsable = (arrangement) =>
+  isObject(arrangement) &&
+  (arrangement.version === undefined || arrangement.version === 1) &&
+  (arrangement.segments === undefined || isObject(arrangement.segments));
+
+/** Whether `CLAUDE_STATUSLINE_SESSION_NAME` asks for the session's name on the bar. */
+export function sessionNameOn(env = process.env) {
+  return String(env.CLAUDE_STATUSLINE_SESSION_NAME ?? "").toLowerCase() === "on";
+}
+
+/**
+ * The session name setting, laid under the arrangement: a file that says
+ * whether `sessionName` is on has the last word, and one that says nothing
+ * about it, or that the bar steps aside from, leaves the setting to decide
+ * (specs/083-statusline-info).
+ */
+function withSessionName(layout, env) {
+  if (!sessionNameOn(env)) return layout;
+  const usable = isUsable(layout.arrangement);
+  const segments = usable ? layout.arrangement.segments ?? {} : {};
+  const entry = isObject(segments.sessionName) ? segments.sessionName : {};
+  if (typeof entry.on === "boolean") return layout;
+  const hadFile = layout.arrangement !== null && layout.arrangement !== undefined;
+  return {
+    ...layout,
+    arrangement: { ...(usable ? layout.arrangement : { version: 1 }), segments: { ...segments, sessionName: { ...entry, on: true } } },
+    origin: layout.origin === "default" ? "CLAUDE_STATUSLINE_SESSION_NAME" : layout.origin,
+    error: layout.error ?? (hadFile && !usable ? "the arrangement was not understood; CLAUDE_STATUSLINE_SESSION_NAME still applies" : null),
+  };
 }
 
 /**
@@ -115,14 +149,10 @@ export function omittedKeys(env = process.env) {
 function withOmitted(layout, env) {
   const keys = omittedKeys(env);
   if (!keys.length) return layout;
-  const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
-  // A file the arrangement code would step aside from as a whole (not an
-  // object, or a version this build does not know) would take the omit list
-  // with it. The list stands alone then, and the reason is kept for `doctor`.
-  const usable =
-    isObject(layout.arrangement) &&
-    (layout.arrangement.version === undefined || layout.arrangement.version === 1) &&
-    (layout.arrangement.segments === undefined || isObject(layout.arrangement.segments));
+  // A file the arrangement code would step aside from as a whole would take
+  // the omit list with it. The list stands alone then, and the reason is kept
+  // for `doctor`.
+  const usable = isUsable(layout.arrangement);
   const base = usable ? layout.arrangement : { version: 1 };
   // No prototype, so a name like `__proto__` is an entry like any other and
   // `doctor` reports it as no such segment.

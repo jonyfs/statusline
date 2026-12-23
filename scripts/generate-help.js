@@ -56,7 +56,8 @@ const EXAMPLES = {
   update: [["neutral", "updateReady", ""]],
   skills: [["skills", "skills", "ship 12m  ✓ review · 7 used"]],
   todo: [["cold", "todo", "3/8"]],
-  activity: [["neutral", "workingFrame0", "working · 2 bg"]],
+  activity: [["neutral", "workingFrame0", "working · 1 agent · 1 shell"]],
+  sessionName: [["neutral", "sessionName", "Tidy the release notes"]],
   permissionMode: [["attention", "allowAll", "auto"]],
   toolCalls: [["neutral", "working", "tools 42"]],
   mcp: [["neutral", "mcp", "mcp 4"]],
@@ -164,7 +165,7 @@ const sections = [1, 2, 3]
   .join("\n");
 
 const states = ["dash", "question", "off", "tilde", "age", "emphasis"].map((k) => `<li data-i18n="states.${k}"></li>`).join("");
-const switches = ["LABELS", "AMOUNTS", "ACCOUNT", "RESET", "CREDITS_RESET", "SESSION_SHARE", "MODEL_TIER", "OMIT", "ICONS", "FLAVOR", "NERD_WIDTH", "WIDTH_MARGIN"]
+const switches = ["LABELS", "AMOUNTS", "ACCOUNT", "RESET", "CREDITS_RESET", "SESSION_SHARE", "SESSION_NAME", "MODEL_TIER", "OMIT", "ICONS", "FLAVOR", "NERD_WIDTH", "WIDTH_MARGIN"]
   .map((k) => `<li data-i18n="switches.${k}"></li>`)
   .join("");
 

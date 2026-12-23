@@ -104,9 +104,13 @@ await test("causes read as fixed phrases, skip what says nothing, and pass unkno
 
 // Story 1 ---------------------------------------------------------------
 
-await test("a warm cache with time to spare draws nothing", () => {
-  assert.doesNotMatch(render(payloadWith(warm(250))), /cache/);
-  assert.doesNotMatch(render(payloadWith(warm(2820, "1h"))), /cache/);
+// The state chip's own words. The hit ratio may stand beside it in spare
+// columns (specs/083-statusline-info), and is not a state.
+const STATE = /cache (?:warm|cold)/;
+
+await test("a warm cache with time to spare draws no state", () => {
+  assert.doesNotMatch(render(payloadWith(warm(250))), STATE);
+  assert.doesNotMatch(render(payloadWith(warm(2820, "1h"))), STATE);
 });
 
 await test("a warm cache inside its closing window counts whole minutes down", () => {
@@ -115,9 +119,9 @@ await test("a warm cache inside its closing window counts whole minutes down", (
   assert.match(render(payloadWith(warm(540, "1h"))), /cache warm · 9m/);
 });
 
-await test("a warm cache with no TTL or no expiry draws nothing", () => {
-  assert.doesNotMatch(render(payloadWith(warm(60, "10m"))), /cache/);
-  assert.doesNotMatch(render(payloadWith(warm(60, "5m", { expires_at: null }))), /cache/);
+await test("a warm cache with no TTL or no expiry draws no state", () => {
+  assert.doesNotMatch(render(payloadWith(warm(60, "10m"))), STATE);
+  assert.doesNotMatch(render(payloadWith(warm(60, "5m", { expires_at: null }))), STATE);
 });
 
 await test("a warm cache whose expiry passed draws as cold", () => {

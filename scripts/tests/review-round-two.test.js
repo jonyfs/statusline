@@ -15,7 +15,7 @@ const strip = (s) => s.replace(/\x1b\[[0-9;:]*m/g, "").replace(/\x1b\]8;;[^\x07]
 
 await test("the composer page fits the pill as the renderer does", async () => {
   const { resolveArrangement, placementsForLine } = await import("../../src/arrangement.js");
-  const { fitToWidth, alignColumns } = await import("../../src/layout.js");
+  const { fitToWidth, layLines } = await import("../../src/layout.js");
   const { PALETTES, renderRow } = await import("../../src/theme.js");
   const { SEGMENTS } = await import("../../src/segments.js");
   const before = process.env.CLAUDE_STATUSLINE_SEPARATOR;
@@ -33,9 +33,9 @@ await test("the composer page fits the pill as the renderer does", async () => {
         const row = placementsForLine(resolved, line)
           .map((p) => (byKey.has(p.key) ? { ...p, ...byKey.get(p.key), extra: 1 } : null))
           .filter(Boolean);
-        if (row.length) rows.push(fitToWidth(row, width));
+        if (row.length) rows.push({ row, fitted: fitToWidth(row, width) });
       }
-      const page = strip(alignColumns(rows, width).map((r) => renderRow(PALETTES.mocha, r, { asciiArrows: false, width })).join("\n"));
+      const page = strip(layLines(rows, width).map((r) => renderRow(PALETTES.mocha, r, { asciiArrows: false, width })).join("\n"));
       const bar = strip(
         renderReadings(readings, PAYLOAD, { ...base, maxWidth: width, arrangement: PRESETS[0].arrangement, arrangementOrigin: "test" })
       );

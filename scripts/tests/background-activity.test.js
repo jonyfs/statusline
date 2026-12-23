@@ -167,7 +167,7 @@ await test("a quiet session waiting on a background shell reads as working", () 
   assert.deepEqual(activity.background, { shells: 1, agents: 0 });
 });
 
-await test("line 2 says working with the background count, then idle once it is notified", () => {
+await test("line 2 says working with what runs in the background, then idle once it is notified", () => {
   const file = transcript([shellStarted(NOW - 90_000, "bB"), said(NOW - 60_000)]);
   const render = () =>
     stripAnsi(
@@ -179,12 +179,12 @@ await test("line 2 says working with the background count, then idle once it is 
       })
     );
 
-  assert.match(render(), re`[${G.workingFrame0}${G.workingFrame1}${G.workingFrame2}${G.workingFrame3}] working · 1 bg`);
+  assert.match(render(), re`[${G.workingFrame0}${G.workingFrame1}${G.workingFrame2}${G.workingFrame3}] working · 1 shell `);
 
   appendFileSync(file, JSON.stringify(enqueued(NOW - 25_000, "bB", "completed")) + "\n");
   const after = render();
   assert.match(after, re`(?:${G.idle}|${G.sleeping}) (?:idle|sleeping)`);
-  assert.doesNotMatch(after, / bg /);
+  assert.doesNotMatch(after, / bg |shell/);
 });
 
 await test("a session working on its own does not add a background count", () => {

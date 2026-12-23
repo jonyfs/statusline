@@ -27,7 +27,7 @@ await test("no arrangement returns the registry unchanged", () => {
       const p = find(resolved, row.key);
       assert(p.line === row.line, `${row.key} moved line`);
       assert(p.order === row.order, `${row.key} moved within its line`);
-      assert(p.on === true, `${row.key} is off by default`);
+      assert(p.on === (row.on !== false), `${row.key} does not follow its own default`);
     }
   }
 });

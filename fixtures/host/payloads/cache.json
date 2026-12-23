@@ -1,0 +1,21 @@
+{
+  "session_id": "fixture-cache",
+  "session_name": "Tidy the release notes",
+  "cwd": "/fixtures/app",
+  "model": { "id": "claude-opus-5-5", "display_name": "Opus 5.5" },
+  "effort": { "level": "high" },
+  "context_window": { "used_percentage": 41, "context_window_size": 200000 },
+  "rate_limits": {
+    "five_hour": { "used_percentage": 20 },
+    "seven_day": { "used_percentage": 61 }
+  },
+  "prompt_cache": {
+    "warm": false,
+    "caching_observed": true,
+    "hit_ratio": 0.82,
+    "ttl": "5m",
+    "expires_at": null,
+    "recache_tokens_if_cold": 184000
+  },
+  "cost": { "total_duration_ms": 4140000 }
+}

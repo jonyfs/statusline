@@ -65,6 +65,9 @@ process.env.CLAUDE_STATUSLINE_UPDATES = "off";
 // them on around their own render.
 process.env.CLAUDE_STATUSLINE_LINK_HINTS = "off";
 
+// The session name (specs/083) is off unless a case turns it on.
+delete process.env.CLAUDE_STATUSLINE_SESSION_NAME;
+
 const testDir = fileURLToPath(new URL("./tests/", import.meta.url));
 
 console.log(`\nstatusline smoke test — ${process.platform} / node ${process.version}\n`);
