@@ -876,14 +876,14 @@ export function formatReport(report) {
             .filter((c) => !c.ok)
             .map((c) => `install: ${c.entry} is broken: ${c.problem}. Run \`update\` or \`install\` again.`);
   const overrideLines = (report.overrides ?? []).map(
-    (o) => `install: ${o.file} sets its own statusLine, and Claude Code uses it here instead of this one (${o.command})`
+    (o) => `install: ${plainText(o.file)} sets its own statusLine, and Claude Code uses it here instead of this one (${plainText(o.command)})`
   );
   return [
     ...installLines,
     ...overrideLines,
     ...(report.harnesses ?? []).map((h) => harnessLine(h)),
     ...(report.updates ? [report.updates] : []),
-    `working directory: ${report.cwd}`,
+    `working directory: ${plainText(report.cwd)}`,
     ...(report.account ? [`account: ${report.account.kind} \u00b7 ${report.account.evidence}`] : []),
     arrangementLine,
     ...ignoredLines,

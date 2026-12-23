@@ -63,9 +63,23 @@ await test("the bar draws no mark from a name, a todo or a directory", () => {
   });
   rmSync(dir, { recursive: true, force: true });
   const seen = stripAnsi(run.stdout);
-  for (const text of ["myname", "Opus", "next it"]) assert.ok(seen.includes(text), `${text} in ${seen}`);
+  for (const text of ["myname", "Opus", "next it", " ab "]) assert.ok(seen.includes(text), `${text} in ${seen}`);
   assert.equal(withoutBidi(seen), seen);
   assert.ok(!run.stdout.includes("\x1b[2J"));
+});
+
+await test("a mark takes no column", () => {
+  assert.equal(displayWidth("a\u200f\u061c\u202e\u2069b"), 2);
+});
+
+await test("a task row keeps its id and draws no mark", () => {
+  const run = spawnSync(process.execPath, [fileURLToPath(new URL("../../bin/cli.js", import.meta.url)), "task-rows"], {
+    input: JSON.stringify({ session_id: "bidi", columns: 120, tasks: [{ id: "a\u200fb", name: "na\u202eme", status: "running" }] }),
+    encoding: "utf8",
+  });
+  const [row] = run.stdout.trim().split("\n").map((line) => JSON.parse(line));
+  assert.equal(row.id, "a\u200fb", run.stderr);
+  assert.ok(stripAnsi(row.content).includes("name"), row.content);
 });
 
 // specs/079, FR-005: building the segmenter costs about 15 ms, and every redraw imports this module.

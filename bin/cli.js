@@ -430,7 +430,8 @@ async function main() {
     case "check-updates": {
       const { checkUpdatesReport } = await import("../src/updateCheck.js");
       const report = checkUpdatesReport(undefined, { updateCommand: UPDATE_COMMAND });
-      (report.ok ? console.log : console.error)(report.text);
+      const { withoutBidi } = await import("../src/text.js");
+      (report.ok ? console.log : console.error)(withoutBidi(report.text));
       if (!report.ok) process.exit(1);
       break;
     }
@@ -466,8 +467,9 @@ async function main() {
       }
       if (!rest.includes("--json")) await rememberTerminalBackground();
       const out = await runDoctor({ json: rest.includes("--json") });
+      // The JSON report keeps the real names: it is read for them.
       const { withoutBidi } = await import("../src/text.js");
-      process.stdout.write(withoutBidi(out) + "\n");
+      process.stdout.write((rest.includes("--json") ? out : withoutBidi(out)) + "\n");
       break;
     }
     case "refresh": {
@@ -479,8 +481,7 @@ async function main() {
     case "task-rows": {
       const { runTaskRows } = await import("../src/taskRows.js");
       const out = await runTaskRows();
-      const { withoutBidi } = await import("../src/text.js");
-      if (out) process.stdout.write(withoutBidi(out) + "\n");
+      if (out) process.stdout.write(out + "\n");
       break;
     }
     case "codex-hook": {

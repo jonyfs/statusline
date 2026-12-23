@@ -1585,6 +1585,8 @@ function displayWidth(text) {
     // character before them rather than beside it.
     if (cp === 0x200d || (cp >= 0xfe00 && cp <= 0xfe0f) || (cp >= 0x0300 && cp <= 0x036f)) continue;
     if (cp === 0x20e3) continue; // combining enclosing keycap
+    // Bidi controls take no column, and the bar removes them before drawing.
+    if (cp === 0x061c || cp === 0x200e || cp === 0x200f || (cp >= 0x202a && cp <= 0x202e) || (cp >= 0x2066 && cp <= 0x2069)) continue;
     // U+FE0F asks for emoji presentation, which is two columns wide
     // whatever the base character would have been on its own. ⏱️ is a
     // stopwatch plus a variation selector, and it is drawn as an emoji.

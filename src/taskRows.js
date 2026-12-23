@@ -24,7 +24,7 @@ import { loadTotals } from "./sessionTotals.js";
 import { PALETTES, displayWidth, colourEnabled, fgSeq, padNerdIcons } from "./theme.js";
 import { eighthsBar, rampColour } from "./ramp.js";
 import { abbreviate } from "./tokens.js";
-import { plainText, graphemes } from "./text.js";
+import { plainText, graphemes, withoutBidi } from "./text.js";
 import { terminalFor } from "./layout.js";
 import { iconTier, resolveSettings } from "./config.js";
 import { readSkillsByAgent } from "./skillEvents.js";
@@ -621,7 +621,7 @@ export async function runTaskRows({ now = Date.now(), input } = {}) {
   if (next.some((w, i) => w !== remembered[i])) writeWidthMemory(sessionId, next);
 
   // The Nerd padding goes on the finished rows, after every width was measured (FR-018).
-  return [...rows, ...hideLines].map((row) => JSON.stringify(row.content ? { ...row, content: padNerdIcons(row.content) } : row)).join("\n");
+  return [...rows, ...hideLines].map((row) => JSON.stringify(row.content ? { ...row, content: padNerdIcons(withoutBidi(row.content)) } : row)).join("\n");
 }
 
 /**
