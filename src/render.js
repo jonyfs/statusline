@@ -159,7 +159,7 @@ import { resolveLayout, iconTier, repoConfig, omittedKeys } from "./config.js";
 import { abbreviateBranch, cutMiddle, DEFAULT_BRANCH_PREFIXES, BRANCH_COLUMNS } from "./names.js";
 import { gaugeChip, bandFor, track, paceBand, contextBand } from "./ramp.js";
 import { ROLE } from "./colourRoles.js";
-import { plainText, cutToWidth } from "./text.js";
+import { plainText, cutToWidth, withoutBidi } from "./text.js";
 import { ratePerHour, projectFull, pushSample, sparkline } from "./samples.js";
 import { fitToWidth, baseChips, layLines, linesToRender, rowWidth, terminalWidth, terminalHeight, terminalFor, readTtySize } from "./layout.js";
 import { loadCopilotSettings } from "./copilotSettings.js";
@@ -1585,7 +1585,7 @@ export function renderReadings(
     for (const seg of segs) {
       if (pooled.has(seg.key)) continue;
       pooled.add(seg.key);
-      const plain = (s) => String(s).replace(/[\u0001-\u0006]/g, "");
+      const plain = (s) => withoutBidi(s).replace(/[\u0001-\u0006]/g, "");
       pool.push({
         key: seg.key,
         // A chip can have a mark and no text: a state only spare columns show.
@@ -2794,7 +2794,7 @@ export function renderReadings(
       const pad = widest - displayWidth(text);
       if (pad > 0) text += `${bgSeq(palette.mantle)}${" ".repeat(pad)}\x1b[0m`;
     }
-    return { line: entry.line, text };
+    return { line: entry.line, text: withoutBidi(text) };
   });
   if (asRows) return drawn;
   // Under Copilot, which has no subagent row setting, the rows follow the
@@ -2812,7 +2812,7 @@ export function renderReadings(
       ? gateRows(gateRuns, { columns: maxWidth, palette, now, here: gateHere, glyphs: g, cap: GATE_ROW_CAP })
       : [];
   // The finished output, measured already; the Nerd padding goes on last (FR-018).
-  return padNerdIcons([...drawn.map((entry) => entry.text), ...agentRows, ...gateLines].join("\n"));
+  return padNerdIcons(withoutBidi([...drawn.map((entry) => entry.text), ...agentRows, ...gateLines].join("\n")));
 }
 
 /**

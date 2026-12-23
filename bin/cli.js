@@ -430,7 +430,8 @@ async function main() {
     case "check-updates": {
       const { checkUpdatesReport } = await import("../src/updateCheck.js");
       const report = checkUpdatesReport(undefined, { updateCommand: UPDATE_COMMAND });
-      (report.ok ? console.log : console.error)(report.text);
+      const { withoutBidi } = await import("../src/text.js");
+      (report.ok ? console.log : console.error)(withoutBidi(report.text));
       if (!report.ok) process.exit(1);
       break;
     }
@@ -466,7 +467,9 @@ async function main() {
       }
       if (!rest.includes("--json")) await rememberTerminalBackground();
       const out = await runDoctor({ json: rest.includes("--json") });
-      process.stdout.write(out + "\n");
+      // The JSON report keeps the real names: it is read for them.
+      const { withoutBidi } = await import("../src/text.js");
+      process.stdout.write((rest.includes("--json") ? out : withoutBidi(out)) + "\n");
       break;
     }
     case "refresh": {

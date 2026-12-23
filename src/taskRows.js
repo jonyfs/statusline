@@ -24,7 +24,7 @@ import { loadTotals } from "./sessionTotals.js";
 import { PALETTES, displayWidth, colourEnabled, fgSeq, padNerdIcons } from "./theme.js";
 import { eighthsBar, rampColour } from "./ramp.js";
 import { abbreviate } from "./tokens.js";
-import { plainText } from "./text.js";
+import { plainText, graphemes, withoutBidi } from "./text.js";
 import { terminalFor } from "./layout.js";
 import { iconTier, resolveSettings } from "./config.js";
 import { readSkillsByAgent } from "./skillEvents.js";
@@ -621,7 +621,7 @@ export async function runTaskRows({ now = Date.now(), input } = {}) {
   if (next.some((w, i) => w !== remembered[i])) writeWidthMemory(sessionId, next);
 
   // The Nerd padding goes on the finished rows, after every width was measured (FR-018).
-  return [...rows, ...hideLines].map((row) => JSON.stringify(row.content ? { ...row, content: padNerdIcons(row.content) } : row)).join("\n");
+  return [...rows, ...hideLines].map((row) => JSON.stringify(row.content ? { ...row, content: padNerdIcons(withoutBidi(row.content)) } : row)).join("\n");
 }
 
 /**
@@ -803,23 +803,6 @@ export function cutToWidth(text, max) {
     used += width;
   }
   return `${out}${ELLIPSIS}`;
-}
-
-// A cut walks grapheme clusters, what a reader sees as one character: ⚠️ is a
-// sign plus a variation selector, 1️⃣ three code points, a family emoji several
-// joined by U+200D. Measured one code point at a time, the selector's second
-// column was missed and a cut could fall inside a joined sequence, leaving a
-// joiner glued to the ellipsis. Intl.Segmenter ships in every Node from 16;
-// the fallback is the code-point walk this replaced.
-// Built on first use, not when the module loads: constructing it loads ICU's
-// break data, about 15 ms, and every redraw imports this module whether or not
-// a row is cut (specs/079, FR-005).
-let segmenter;
-function graphemes(text) {
-  if (segmenter === undefined) {
-    segmenter = typeof Intl.Segmenter === "function" ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : null;
-  }
-  return segmenter ? Array.from(segmenter.segment(text), (s) => s.segment) : [...text];
 }
 
 /**

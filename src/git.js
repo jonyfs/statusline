@@ -47,7 +47,7 @@ export function getDirLabel(cwd) {
     // `path.basename("/")` is an empty string, and so is the basename of a
     // Windows drive root. Rendering that leaves the folder icon sitting
     // beside nothing at all, so the root is named as itself.
-    if (base) return base;
+    if (base) return plainText(base) ?? "?";
     const parsed = path.parse(dir);
     return parsed.root || dir || "?";
   } catch {

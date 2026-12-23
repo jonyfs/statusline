@@ -40,6 +40,11 @@ import { displayWidth } from "./theme.js";
 // makes it an escape by another spelling.
 const CONTROL = /[\u0000-\u001f\u007f-\u009f]/g;
 
+/** Each control character as a space, everything else as it was, spacing included. */
+export function withoutControls(value) {
+  return String(value).replace(CONTROL, " ");
+}
+
 /**
  * A string with no control characters and no runs of whitespace, or null.
  *
@@ -53,7 +58,40 @@ export function plainText(value) {
   return cleaned ? cleaned : null;
 }
 
-const characters = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+// An OSC 8 sequence, kept whole, or one mark of the Unicode Bidi_Control set.
+const LINK_OR_BIDI = /(\x1b\]8;[^\x07\x1b]*(?:\x07|\x1b\\))|[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+
+/**
+ * Drawn output with no mark that reorders the text beside it: a session name
+ * holding `U+202E` draws the chips after it right to left on a shared screen.
+ * The joiners stay, since emoji and some scripts are spelled with them.
+ *
+ * For what is about to be drawn, never for a value in hand: a branch or a path
+ * may really hold a mark, and has to keep it to be compared, queried or opened.
+ * A link's target is left as it is for the same reason.
+ */
+export function withoutBidi(drawn) {
+  return String(drawn).replace(LINK_OR_BIDI, (mark, link) => link ?? "");
+}
+
+// A cut walks grapheme clusters, what a reader sees as one character: ⚠️ is a
+// sign plus a variation selector, 1️⃣ three code points, a family emoji several
+// joined by U+200D. Measured one code point at a time, the selector's second
+// column was missed and a cut could fall inside a joined sequence, leaving a
+// joiner glued to the ellipsis. Intl.Segmenter ships in every Node from 16;
+// the fallback is the code-point walk this replaced.
+// Built on first use, not when the module loads: constructing it loads ICU's
+// break data, about 15 ms, and every redraw imports this module whether or not
+// anything is cut (specs/079, FR-005).
+let segmenter;
+export function* graphemes(text) {
+  if (segmenter === undefined) {
+    segmenter = typeof Intl.Segmenter === "function" ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : null;
+  }
+  // One at a time: a cut stops at its limit, however long the text is.
+  if (!segmenter) yield* text;
+  else for (const { segment } of segmenter.segment(text)) yield segment;
+}
 
 /**
  * A title cut to a number of terminal columns, its end replaced by `…`.
@@ -66,7 +104,7 @@ export function cutToWidth(value, columns) {
   if (displayWidth(value) <= columns) return value;
   const room = columns - displayWidth("\u2026");
   let kept = "";
-  for (const { segment } of characters.segment(value)) {
+  for (const segment of graphemes(value)) {
     if (displayWidth(kept + segment) > room) break;
     kept += segment;
   }
