@@ -466,7 +466,8 @@ async function main() {
       }
       if (!rest.includes("--json")) await rememberTerminalBackground();
       const out = await runDoctor({ json: rest.includes("--json") });
-      process.stdout.write(out + "\n");
+      const { withoutBidi } = await import("../src/text.js");
+      process.stdout.write(withoutBidi(out) + "\n");
       break;
     }
     case "refresh": {
@@ -478,7 +479,8 @@ async function main() {
     case "task-rows": {
       const { runTaskRows } = await import("../src/taskRows.js");
       const out = await runTaskRows();
-      if (out) process.stdout.write(out + "\n");
+      const { withoutBidi } = await import("../src/text.js");
+      if (out) process.stdout.write(withoutBidi(out) + "\n");
       break;
     }
     case "codex-hook": {

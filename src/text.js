@@ -28,10 +28,6 @@
  * a newline in a description is separating two words and deleting it would
  * join them.
  *
- * The marks that reorder text go too, and leave nothing behind: a session name
- * holding `U+202E` draws the chips after it right to left on a shared screen.
- * The joiners stay, since emoji and some scripts are spelled with them.
- *
  * This is a boundary, not a policy about what text is allowed. Anything
  * printable survives untouched, including the wide and Ambiguous characters
  * `displayWidth` exists to measure.
@@ -44,9 +40,6 @@ import { displayWidth } from "./theme.js";
 // makes it an escape by another spelling.
 const CONTROL = /[\u0000-\u001f\u007f-\u009f]/g;
 
-// The Unicode Bidi_Control set.
-const BIDI = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
-
 /**
  * A string with no control characters and no runs of whitespace, or null.
  *
@@ -56,8 +49,24 @@ const BIDI = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
  */
 export function plainText(value) {
   if (typeof value !== "string") return null;
-  const cleaned = value.replace(BIDI, "").replace(CONTROL, " ").replace(/\s+/g, " ").trim();
+  const cleaned = value.replace(CONTROL, " ").replace(/\s+/g, " ").trim();
   return cleaned ? cleaned : null;
+}
+
+// An OSC 8 sequence, kept whole, or one mark of the Unicode Bidi_Control set.
+const LINK_OR_BIDI = /(\x1b\]8;[^\x07\x1b]*(?:\x07|\x1b\\))|[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+
+/**
+ * Drawn output with no mark that reorders the text beside it: a session name
+ * holding `U+202E` draws the chips after it right to left on a shared screen.
+ * The joiners stay, since emoji and some scripts are spelled with them.
+ *
+ * For what is about to be drawn, never for a value in hand: a branch or a path
+ * may really hold a mark, and has to keep it to be compared, queried or opened.
+ * A link's target is left as it is for the same reason.
+ */
+export function withoutBidi(drawn) {
+  return String(drawn).replace(LINK_OR_BIDI, (mark, link) => link ?? "");
 }
 
 // A cut walks grapheme clusters, what a reader sees as one character: ⚠️ is a
@@ -70,11 +79,13 @@ export function plainText(value) {
 // break data, about 15 ms, and every redraw imports this module whether or not
 // anything is cut (specs/079, FR-005).
 let segmenter;
-export function graphemes(text) {
+export function* graphemes(text) {
   if (segmenter === undefined) {
     segmenter = typeof Intl.Segmenter === "function" ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : null;
   }
-  return segmenter ? Array.from(segmenter.segment(text), (s) => s.segment) : [...text];
+  // One at a time: a cut stops at its limit, however long the text is.
+  if (!segmenter) yield* text;
+  else for (const { segment } of segmenter.segment(text)) yield segment;
 }
 
 /**

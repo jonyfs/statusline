@@ -17,6 +17,7 @@
 
 import { openSync, closeSync, fstatSync, readSync } from "node:fs";
 import { TRANSCRIPT_BYTE_CAP, SOURCE_BUDGET_MS } from "./freshness.js";
+import { plainText } from "./text.js";
 
 const CHUNK_BYTES = 256 * 1024;
 
@@ -459,5 +460,5 @@ function summariseTodos(list) {
   if (!total) return null;
   const done = list.filter((t) => t?.status === "completed").length;
   const active = list.find((t) => t?.status === "in_progress");
-  return { done, total, current: active?.content ?? active?.activeForm ?? null };
+  return { done, total, current: plainText(active?.content) ?? plainText(active?.activeForm) };
 }
