@@ -61,7 +61,7 @@ import { ROLE, LEGEND } from "./colourRoles.js";
 import { terminalFor } from "./layout.js";
 import { resolveLayout, repoConfig, terminalFlavor, resolveSettings, iconTier } from "./config.js";
 import { resolveArrangement } from "./arrangement.js";
-import { plainText } from "./text.js";
+import { plainText, withoutControls } from "./text.js";
 
 /**
  * How to describe each segment's value, and which reading feeds it.
@@ -876,14 +876,16 @@ export function formatReport(report) {
             .filter((c) => !c.ok)
             .map((c) => `install: ${c.entry} is broken: ${c.problem}. Run \`update\` or \`install\` again.`);
   const overrideLines = (report.overrides ?? []).map(
-    (o) => `install: ${plainText(o.file)} sets its own statusLine, and Claude Code uses it here instead of this one (${plainText(o.command)})`
+    (o) => `install: ${o.file} sets its own statusLine, and Claude Code uses it here instead of this one (${o.command})`
   );
+  // Much of this is read from a repository's own files, and a person runs this
+  // at a terminal: no line of it may carry a sequence the terminal obeys.
   return [
     ...installLines,
     ...overrideLines,
     ...(report.harnesses ?? []).map((h) => harnessLine(h)),
     ...(report.updates ? [report.updates] : []),
-    `working directory: ${plainText(report.cwd)}`,
+    `working directory: ${report.cwd}`,
     ...(report.account ? [`account: ${report.account.kind} \u00b7 ${report.account.evidence}`] : []),
     arrangementLine,
     ...ignoredLines,
@@ -902,7 +904,9 @@ export function formatReport(report) {
     ...rows,
     "",
     ...report.segments.filter((row) => row.note).map((row) => `${row.key}: ${row.note}`),
-  ].join("\n");
+  ]
+    .map(withoutControls)
+    .join("\n");
 }
 
 export async function runDoctor({ json = false, now = Date.now() } = {}) {

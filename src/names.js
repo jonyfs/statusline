@@ -9,6 +9,7 @@
  */
 
 import { displayWidth } from "./theme.js";
+import { withoutControls } from "./text.js";
 
 /** The prefixes shortened when a repository names no map of its own. */
 export const DEFAULT_BRANCH_PREFIXES = { "feature/": "f/", "fix/": "x/" };
@@ -26,7 +27,8 @@ export function abbreviateBranch(name, map = DEFAULT_BRANCH_PREFIXES) {
   const prefixes = Object.keys(map)
     .filter((p) => p && typeof map[p] === "string" && name.startsWith(p) && name.length > p.length)
     .sort((a, b) => b.length - a.length);
-  return prefixes.length ? map[prefixes[0]] + name.slice(prefixes[0].length) : name;
+  // The replacement comes from a repository's own file, and is drawn.
+  return prefixes.length ? withoutControls(map[prefixes[0]]) + name.slice(prefixes[0].length) : name;
 }
 
 /**

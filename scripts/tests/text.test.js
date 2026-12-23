@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { test, stripAnsi } from "../test-harness.js";
 import { cutToWidth, plainText, withoutBidi } from "../../src/text.js";
 import { displayWidth } from "../../src/theme.js";
+import { abbreviateBranch } from "../../src/names.js";
 
 // specs/083-statusline-info: a title is cut at its end, where a path is cut at its start.
 
@@ -80,6 +81,22 @@ await test("a task row keeps its id and draws no mark", () => {
   const [row] = run.stdout.trim().split("\n").map((line) => JSON.parse(line));
   assert.equal(row.id, "a\u200fb", run.stderr);
   assert.ok(stripAnsi(row.content).includes("name"), row.content);
+});
+
+await test("a repository's files put no escape sequence on the bar or in doctor", () => {
+  assert.equal(abbreviateBranch("feat/x", { "feat/": "\u001b[2J\n" }), " [2J x");
+  const dir = mkdtempSync(path.join(os.tmpdir(), "escapes-"));
+  const config = { flavor: "z\u001b[2Jq", layout: { name: "x\u001b]0;owned\u0007y", segments: {} } };
+  writeFileSync(path.join(dir, ".statusline.json"), JSON.stringify(config));
+  const run = spawnSync(process.execPath, [fileURLToPath(new URL("../../bin/cli.js", import.meta.url)), "doctor"], {
+    input: JSON.stringify({ cwd: dir }),
+    encoding: "utf8",
+    cwd: dir,
+    env: { ...process.env, CLAUDE_STATUSLINE_NO_REFRESH: "1" },
+  });
+  rmSync(dir, { recursive: true, force: true });
+  assert.ok(run.stdout.includes("owned"), "the arrangement name is reported");
+  assert.doesNotMatch(run.stdout, /[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/);
 });
 
 // specs/079, FR-005: building the segmenter costs about 15 ms, and every redraw imports this module.

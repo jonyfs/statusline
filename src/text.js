@@ -40,6 +40,11 @@ import { displayWidth } from "./theme.js";
 // makes it an escape by another spelling.
 const CONTROL = /[\u0000-\u001f\u007f-\u009f]/g;
 
+/** Each control character as a space, everything else as it was, spacing included. */
+export function withoutControls(value) {
+  return String(value).replace(CONTROL, " ");
+}
+
 /**
  * A string with no control characters and no runs of whitespace, or null.
  *
