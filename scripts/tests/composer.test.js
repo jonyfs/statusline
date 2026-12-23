@@ -85,16 +85,16 @@ await test("every name the inlined files import is declared on the page (specs/0
   assert.deepEqual(missing, [], `used on the page but never declared: ${missing.join(", ")}`);
 });
 
-await test("the page's script loads and runs, not only reads right (issue #102)", async () => {
-  // Reading the page found nothing while it threw on load: two inlined
-  // modules declared the same helper, a SyntaxError that stopped everything.
-  // So the script is run, against a document that answers every question
-  // with another stand-in, and it must load without throwing.
+/**
+ * Runs the page's script against a document that answers every question with
+ * another stand-in, then `after` in the same module, and returns what it printed.
+ */
+function runPage(after = "") {
   const html = readFileSync(PAGE, "utf8");
   const script = html.slice(html.indexOf('<script type="module">') + '<script type="module">'.length, html.lastIndexOf("</script>"));
   const dir = mkdtempSync(path.join(os.tmpdir(), "composer-page-"));
   const file = path.join(dir, "page.mjs");
-  writeFileSync(file, script);
+  writeFileSync(file, `${script}\n${after}`);
   // In a process of its own: the page writes to process.env as it draws, and
   // that must not reach the cases that run after this one.
   const runner = path.join(dir, "run.mjs");
@@ -131,9 +131,44 @@ await import("./page.mjs");
     const stderr = run.stderr ?? "";
     const error = (stderr.match(/^\w*Error:.*$/m) ?? [stderr.trim()])[0];
     assert.equal(run.status, 0, `the page's script threw: ${error}`);
+    return run.stdout;
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+}
+
+await test("the page's script loads and runs, not only reads right (issue #102)", () => {
+  // Reading the page found nothing while it threw on load: two inlined
+  // modules declared the same helper, a SyntaxError that stopped everything.
+  runPage();
+});
+
+await test("a segment that is off by default can be switched on, and back, from the page (specs/083)", () => {
+  const out = runPage(`
+const at = () => JSON.stringify([placementOf("sessionName").on, state.arrangement.segments, composeAnsi(400, "nerd", state.arrangement).ansi.includes("Tidy the release notes")]);
+console.log(at());
+toggle("sessionName");
+console.log(at());
+toggle("sessionName");
+console.log(at());
+toggle("model");
+console.log(at());
+toggle("model");
+console.log(at());`);
+  assert.deepEqual(out.trim().split("\n").map((line) => JSON.parse(line)), [
+    [false, {}, false],
+    [true, { sessionName: { on: true } }, true],
+    [false, {}, false],
+    [false, { model: { on: false } }, false],
+    [false, {}, false],
+  ]);
+});
+
+await test("a line with nothing but chips that take spare columns is no line on the page either", () => {
+  const out = runPage(`
+const segments = Object.fromEntries(REGISTRY.filter((r) => r.line === 2).map((r) => [r.key, { on: r.key === "sessionName" }]));
+console.log(composeAnsi(200, "nerd", { version: 1, segments }).lines.join());`);
+  assert.equal(out.trim(), "1,3");
 });
 
 await test("every segment the bar can draw is on the page", () => {
@@ -227,12 +262,12 @@ await test("every Nerd Font codepoint the pool draws has an outline in the page"
 // composition is the four calls below, and they are the ones the page makes.
 await test("the page composes the same bar the renderer draws", async () => {
   const { resolveArrangement, placementsForLine } = await import("../../src/arrangement.js");
-  const { fitToWidth, alignColumns } = await import("../../src/layout.js");
+  const { fitToWidth, layLines } = await import("../../src/layout.js");
   const { PALETTES, renderRow } = await import("../../src/theme.js");
   const { stripAnsi } = await import("../test-harness.js");
 
   const now = FIXED_NOW * 1000;
-  const readings = () => gather(PAYLOAD, { ...SOURCES }, { now });
+  const readings = (sources = SOURCES) => gather(PAYLOAD, { ...sources }, { now });
   // The page composes the bar's segments; the git gate rows the fixture has
   // running follow the bar and belong to no arrangement (specs/031).
   const base = { flavor: "mocha", tracking: false, now, samples: SAMPLES, maxHeight: 40, trailingRows: false };
@@ -243,19 +278,22 @@ await test("the page composes the same bar the renderer draws", async () => {
   // is what it compares. The page embeds a single pool for all three of its
   // widths, so its agent chip is its widest form; a real terminal names fewer
   // rather than none, and generate-composer.js records that.
-  const compose = (arrangement, width) => {
-    const pool = renderReadings(readings(), PAYLOAD, { ...base, maxWidth: width, asPool: true });
+  const compose = (arrangement, width, sources = SOURCES) => {
+    const pool = renderReadings(readings(sources), PAYLOAD, { ...base, maxWidth: width, asPool: true });
     const byKey = new Map(pool.map((s) => [s.key, s]));
     const resolved = resolveArrangement(SEGMENTS, arrangement, "page");
     const rows = [];
     for (const line of [1, 2, 3, 4]) {
       const row = placementsForLine(resolved, line)
-        .map((p) => (byKey.has(p.key) ? { ...p, ...byKey.get(p.key) } : null))
+        // The pool says what a chip may do with spare columns, resolved for the
+        // account; the registry's row holds the rule before that.
+        .map((p) => (byKey.has(p.key) ? { ...p, spare: undefined, ...byKey.get(p.key) } : null))
         .filter(Boolean);
-      if (row.length) rows.push(fitToWidth(row, width));
+      const fitted = fitToWidth(row, width);
+      if (fitted.length) rows.push({ row, fitted });
     }
     if (!rows.length) return "";
-    return alignColumns(rows, width)
+    return layLines(rows, width)
       .map((row) => renderRow(PALETTES.mocha, row, { asciiArrows: false, width }))
       .join("\n");
   };
@@ -272,6 +310,16 @@ await test("the page composes the same bar the renderer draws", async () => {
         })
       );
       assert.equal(fromPage, fromRenderer, `${preset.id} differs at ${width} columns`);
+    }
+  }
+  // What takes spare columns (specs/083-statusline-info): the name switched on,
+  // jobs in the background, an account with and without credits.
+  const named = { version: 1, segments: { sessionName: { on: true }, usageCredits: { line: 4 } } };
+  const working = { ...SOURCES, getSessionActivity: () => ({ ...SOURCES.getSessionActivity(), background: { agents: 1, shells: 2 } }) };
+  for (const sources of [working, { ...working, getUsageCredits: () => null }]) {
+    for (let width = 80; width <= 400; width += 8) {
+      const options = { ...base, maxWidth: width, arrangement: named, arrangementOrigin: "test" };
+      assert.equal(stripAnsi(compose(named, width, sources)), stripAnsi(renderReadings(readings(sources), PAYLOAD, options)), `spare columns at ${width}`);
     }
   }
 });

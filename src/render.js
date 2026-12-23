@@ -153,15 +153,15 @@ import { HELP_URL } from "./helpLink.js";
 import { resetMomentLabel } from "./timeIcons.js";
 import { trackChanges, loadSamples } from "./changeTracker.js";
 import { reading, missing, isRenderable } from "./freshness.js";
-import { byLine, segment, inChannel, SEGMENTS, withHint } from "./segments.js";
+import { byLine, segment, inChannel, SEGMENTS, spareFor, withHint } from "./segments.js";
 import { resolveArrangement } from "./arrangement.js";
 import { resolveLayout, iconTier, repoConfig, omittedKeys } from "./config.js";
 import { abbreviateBranch, cutMiddle, DEFAULT_BRANCH_PREFIXES, BRANCH_COLUMNS } from "./names.js";
 import { gaugeChip, bandFor, track, paceBand, contextBand } from "./ramp.js";
 import { ROLE } from "./colourRoles.js";
-import { plainText } from "./text.js";
+import { plainText, cutToWidth } from "./text.js";
 import { ratePerHour, projectFull, pushSample, sparkline } from "./samples.js";
-import { fitToWidth, alignColumns, linesToRender, rowWidth, terminalWidth, terminalHeight, terminalFor, readTtySize } from "./layout.js";
+import { fitToWidth, baseChips, layLines, linesToRender, rowWidth, terminalWidth, terminalHeight, terminalFor, readTtySize } from "./layout.js";
 import { loadCopilotSettings } from "./copilotSettings.js";
 import { getCopilotQuota, formatQuotaDate } from "./copilotQuota.js";
 
@@ -274,6 +274,7 @@ const NF_DOWNLOAD = "\u{F0394}";      // nf-md-new_box: an update is waiting
 const NF_UPDATED = "\u{F12CC}";       // a cloud with a tick: updated this session
 // Two modes the payload reports (specs/027-bar-polish/glyph-evidence.png).
 const NF_VIM = "\u{E62B}";           // nf-custom-vim: the vim mode
+const NF_TAG = "\u{F04F9}";         // nf-md-tag: the session's name (specs/083-statusline-info/glyph-evidence.png)
 const NF_SPEEDOMETER = "\u{F140B}";  // a lightning bolt: fast mode
 // Copilot CLI's two figures (specs/029-multi-harness/glyph-evidence.png).
 // F0565, listed as a ticket, draws a shield with a tick.
@@ -286,6 +287,9 @@ const NF_SHIELD_OFF = "\u{F099E}";   // nf-md-shield_off: allow all
 // same fact, so they share the clock.
 const NF_GATE_RUNNING = "\u{F52E}";  // nf-oct-workflow: a gate is running (guide section 5.3)
 const NF_GATE_WAITING = "\u{F097F}"; // nf-md-lock_clock
+
+/** How much of a session's name the bar shows (specs/083-statusline-info). */
+const SESSION_NAME_COLUMNS = 24;
 
 /**
  * The whole glyph set, and the substitute used when the terminal has no
@@ -374,6 +378,7 @@ export const GLYPHS = {
     updateBlocked: "\u{F01DA}",   // nf-md-download: the update cannot go in
     updateDone: NF_UPDATED,
     vim: NF_VIM,
+    sessionName: NF_TAG,
     fast: NF_SPEEDOMETER,
     premium: NF_COPILOT,
     allowAll: NF_SHIELD_OFF,
@@ -460,6 +465,7 @@ export const GLYPHS = {
     updateBlocked: "\u23EC",      // ⏬
     updateDone: "\u{1F680}",      // 🚀
     vim: "\u{1F524}",            // 🔤
+    sessionName: "\u{1F516}",    // 🔖
     fast: "\u{1F407}",           // 🐇
     premium: "\u{1F48E}",        // 💎
     allowAll: "\u{1F513}",       // 🔓
@@ -578,6 +584,7 @@ export const GLYPHS = {
     updateBlocked: "\u21E9", // ⇩
     updateDone: "\u2912",  // ⤒
     vim: "\u2328",        // ⌨
+    sessionName: "\u29C9", // ⧉
     fast: "\u21F6",       // ⇶ three arrows
     premium: "\u2726",    // ✦
     allowAll: "\u2298",   // ⊘
@@ -1550,9 +1557,15 @@ export function renderReadings(
    * from one resolved answer rather than from the order the code happened to
    * push things in.
    */
+  const registryRowFor = (key) => segment(key) || segment(String(key).split(":")[0]);
+  // What a chip may do with columns the fit leaves over, on this account
+  // (specs/083-statusline-info). "With credits" is what the renderer has
+  // always meant by it: a seat billed by usage, or a plan with extra usage on.
+  const credits = Boolean(readings.usageCredits?.value?.enabled);
+  const spareRule = (key) => spareFor(registryRowFor(key), { credits });
   const attach = (seg) => {
     const meta = placementFor(seg.key);
-    const registryRow = segment(seg.key) || segment(String(seg.key).split(":")[0]);
+    const registryRow = registryRowFor(seg.key);
     return {
       priority: meta?.priority ?? registryRow?.priority ?? 50,
       order: meta?.order ?? registryRow?.order ?? 999,
@@ -1560,6 +1573,7 @@ export function renderReadings(
       ...registryRow,
       ...(meta ?? {}),
       ...seg,
+      spare: spareRule(seg.key),
     };
   };
 
@@ -1574,7 +1588,8 @@ export function renderReadings(
       const plain = (s) => String(s).replace(/[\u0001-\u0006]/g, "");
       pool.push({
         key: seg.key,
-        text: plain(seg.text),
+        // A chip can have a mark and no text: a state only spare columns show.
+        ...(seg.text !== undefined ? { text: plain(seg.text) } : {}),
         color: seg.color,
         ...(seg.icon ? { icon: seg.icon } : {}),
         ...(seg.tone ? { tone: seg.tone } : {}),
@@ -1585,6 +1600,11 @@ export function renderReadings(
         // terminal only shortens.
         ...(seg.variants ? { variants: seg.variants.map(plain) } : {}),
         ...(seg.iconLast ? { iconLast: true } : {}),
+        // What it may take of the spare columns, and with which text, already
+        // resolved for the account (specs/083-statusline-info).
+        ...(spareRule(seg.key) ? { spare: spareRule(seg.key) } : {}),
+        ...(seg.wide ? { wide: plain(seg.wide) } : {}),
+        ...(seg.mark ? { mark: plain(seg.mark) } : {}),
       });
     }
   };
@@ -1872,6 +1892,9 @@ export function renderReadings(
     if (mcp?.count > 0) row.push({ key: "mcp", color: ROLE.neutral, text: ` ${g.mcp} mcp ${strong(String(mcp.count))} `, variants: [` ${g.mcp} ${mcp.count} `] });
     const vimMode = shows("vim") ? readings.vim?.value : null;
     if (vimMode) row.push({ key: "vim", color: ROLE.neutral, text: ` ${g.vim} ${vimMode} `, variants: [` ${g.vim} `] });
+    // The session's name, when the setting or an arrangement turns it on.
+    const name = shows("sessionName") ? readings.sessionName?.value : null;
+    if (name) row.push({ key: "sessionName", color: ROLE.neutral, text: ` ${g.sessionName} ${cutToWidth(name, SESSION_NAME_COLUMNS)} ` });
     if (activity?.awaiting) {
       // The session is waiting for a person: a question or a plan, answered
       // by nobody yet. It replaces the working chip, which the same recent
@@ -1886,13 +1909,19 @@ export function renderReadings(
       // How many background jobs the session is waiting on, said whenever
       // there are any: "working" alone would not tell a quiet session
       // waiting on a gate from one producing output.
-      const bg = (activity.background?.shells ?? 0) + (activity.background?.agents ?? 0);
-      const waiting = activity.working && bg > 0 ? ` · ${bg} bg` : "";
+      const agents = activity.background?.agents ?? 0;
+      const shells = activity.background?.shells ?? 0;
+      const said = (...jobs) => [` ${mark} working`, ...jobs].join(" \u00b7 ") + " ";
+      // The two kinds apart when the line has columns to spare, one number
+      // when it does not (specs/083-statusline-info).
+      const count = (n, noun) => (n > 0 ? [`${n} ${noun}${n === 1 ? "" : "s"}`] : []);
+      const jobs = agents + shells > 0 ? [`${agents + shells} bg`] : [];
       row.push({
         key: "activity",
         color: ROLE.neutral,
         ...(activity.working ? { icon: ROLE.healthy } : {}),
-        text: activity.working ? ` ${mark} working${waiting} ` : asleep ? ` ${mark} sleeping ` : ` ${mark} idle `,
+        text: activity.working ? said(...jobs) : asleep ? ` ${mark} sleeping ` : ` ${mark} idle `,
+        ...(activity.working && jobs.length ? { wide: said(...count(agents, "agent"), ...count(shells, "shell")) } : {}),
         variants: [` ${mark} `],
       });
     }
@@ -2058,10 +2087,25 @@ export function renderReadings(
   const clockResets = String(process.env.CLAUDE_STATUSLINE_RESET ?? "").toLowerCase() === "clock";
   // Where a Claude window can be looked at in full (specs/076, FR-006).
   const windowUrl = isCodex ? USAGE_PAGES.codex : USAGE_PAGES.claude;
-  // The cache hit ratio draws wherever the credits chip does (specs/071);
-  // decided once, since the prompt cache state chip yields to it.
+  // Which accounts have the ratio in the fit, and which are only offered spare
+  // columns for it, is the registry's to say. The first are the ones that draw
+  // the credits chip (specs/071); decided once, since the prompt cache state
+  // chip yields to it.
+  const ratioIsOffered = spareRule("cacheHit") !== null;
   const cacheHitRatio =
-    !noLimits && !isCodex && readings.usageCredits?.value?.enabled && typeof readings.promptCache?.value?.hitRatio === "number"
+    !noLimits && !isCodex && !ratioIsOffered && typeof readings.promptCache?.value?.hitRatio === "number"
+      ? readings.promptCache.value.hitRatio
+      : null;
+  // The same ratio for a Claude Code account that is only offered
+  // spare columns (specs/083-statusline-info). Apart from the one above so the
+  // prompt cache chip keeps its words: nothing yields to a chip that may not
+  // be drawn. A provider that does not report caching has no ratio to show.
+  const spareHitRatio =
+    ratioIsOffered &&
+    readings.harness?.value === "claude" &&
+    !noLimits &&
+    readings.promptCache?.value?.observed &&
+    typeof readings.promptCache.value.hitRatio === "number"
       ? readings.promptCache.value.hitRatio
       : null;
   // The prompt cache's state as a glyph: the snowflake when cold, an
@@ -2467,13 +2511,17 @@ export function renderReadings(
     cacheHit: () => {
       // Wherever the credits chip draws: a seat billed by usage, or a plan
       // with extra usage on, which pays the same way past its windows.
-      if (cacheHitRatio === null) return null;
-      const pct = Math.round(cacheHitRatio * 100);
+      // Any other Claude Code account sees it only in spare columns, and with
+      // its word: no money chip stands beside it to say what the figure is.
+      const ratio = cacheHitRatio ?? spareHitRatio;
+      if (ratio === null) return null;
+      const worded = labelsOn || cacheHitRatio === null;
+      const pct = Math.round(ratio * 100);
       const band = pct >= 70 ? "ok" : pct >= 40 ? "warn" : "critical";
       // One chip for the cache (specs/072): the icon carries the state the
       // prompt cache chip used to draw on its own, cold, closing or warm.
-      const icon = labelsOn ? g.cacheWarm : cacheStateGlyph();
-      return { ...gaugeChip(pct, band), ...gaugeChipText({ icon, label: labelsOn ? "cache" : "", pct, band, pace: null }) };
+      const icon = worded ? g.cacheWarm : cacheStateGlyph();
+      return { ...gaugeChip(pct, band), ...gaugeChipText({ icon, label: worded ? "cache" : "", pct, band, pace: null }) };
     },
     promptCache: () => {
       if (!promptCache?.observed) return null;
@@ -2481,25 +2529,29 @@ export function renderReadings(
       // this chip keeps only what that one does not: the minutes a closing
       // cache has left, the tokens a cold one writes again. Its bare forms.
       const besideRatio = !labelsOn && cacheHitRatio !== null;
+      // The state alone, for spare columns when neither chip fitted
+      // (specs/083-statusline-info). The registry says who may use it.
+      const mark = ` ${cacheStateGlyph()} `;
       if (promptCache.state === "warm") {
         if (!promptCache.closing) return null;
         const glyph = cacheStateGlyph();
         const minutes = cacheMinutesLeft(promptCache.secondsLeft);
-        if (besideRatio) return { color: ROLE.neutral, icon: ROLE.attention, text: ` ${glyph} ${minutes} ` };
+        if (besideRatio) return { color: ROLE.neutral, icon: ROLE.attention, text: ` ${glyph} ${minutes} `, mark };
         return {
           color: ROLE.neutral,
           icon: ROLE.attention,
           text: ` ${glyph} cache warm \u00b7 ${minutes} `,
           variants: [` ${glyph} ${minutes} `],
+          mark,
         };
       }
       const tokens = promptCache.recacheTokens !== null ? abbreviate(promptCache.recacheTokens) : null;
-      if (besideRatio) return tokens ? { color: ROLE.cold, text: ` ${g.cacheCold} ${tokens} ` } : null;
+      if (besideRatio) return { color: ROLE.cold, ...(tokens ? { text: ` ${g.cacheCold} ${tokens} ` } : {}), mark };
       const chip = (...parts) => ` ${g.cacheCold} cache cold${parts.filter(Boolean).map((t) => ` \u00b7 ${t}`).join("")} `;
       const text = chip(tokens, promptCache.cause);
       const bare = tokens ? ` ${g.cacheCold} ${tokens} ` : ` ${g.cacheCold} `;
       const variants = [chip(tokens), chip(), bare].filter((v, i, all) => v !== text && all.indexOf(v) === i);
-      return { color: ROLE.cold, text, ...(variants.length ? { variants } : {}) };
+      return { color: ROLE.cold, text, ...(variants.length ? { variants } : {}), mark };
     },
     // C5 asked for this figure to render only once it had moved five points,
     // on the reasoning that a number repeating itself every redraw is a
@@ -2623,7 +2675,9 @@ export function renderReadings(
   const trimDir = (row, floor) => {
     const at = row.findIndex((seg) => seg.key === "dir");
     if (at === -1) return row;
-    const over = rowWidth(row) - maxWidth;
+    // Only the chips the fit places: one that takes spare columns must not
+    // cost the path a character (specs/083-statusline-info).
+    const over = rowWidth(baseChips(row)) - maxWidth;
     if (over <= 0) return row;
     const shortened = trimFromLeft(dirLabel, Math.max(floor, displayWidth(dirLabel) - over));
     if (shortened === null) return row;
@@ -2638,13 +2692,16 @@ export function renderReadings(
    * first in line order on a tie. The others stay critical in the text: red
    * on the neutral fill, with the band mark they already carry. Run on every
    * built segment before shedding, so a gauge that is shed cannot pass the
-   * red to another by being absent.
+   * red to another by being absent. A chip that only takes spare columns is
+   * judged last, so one that may never be drawn does not take the red from a
+   * gauge that is (specs/083-statusline-info).
    */
   const leaveOneRed = (segs) => {
     const order = new Map(SEGMENTS.map((s) => [s.key, s.line * 1000 + s.order]));
+    const offered = (s) => (spareRule(s.key)?.as === "enter" ? 1 : 0);
     const critical = segs
       .filter((s) => s.band === "critical" && typeof s.pct === "number")
-      .sort((a, b) => b.pct - a.pct || (order.get(a.key) ?? 0) - (order.get(b.key) ?? 0));
+      .sort((a, b) => offered(a) - offered(b) || b.pct - a.pct || (order.get(a.key) ?? 0) - (order.get(b.key) ?? 0));
     for (const seg of critical.slice(1)) {
       seg.color = ROLE.neutral;
       seg.tone = ROLE.critical;
@@ -2684,7 +2741,9 @@ export function renderReadings(
       // Past the floor only when the directory is all that is left and it
       // still does not fit: a cut label beats a wrapped line.
       const fitted = fitRow(trimDir(row, MIN_DIR_COLUMNS));
-      out.push(fitted.length === 1 ? trimDir(fitted, 0) : fitted);
+      // Nothing but chips that take spare columns: they do not open a line.
+      if (!fitted.length) continue;
+      out.push({ row, fitted: fitted.length === 1 ? trimDir(fitted, 0) : fitted });
       lines.push(line);
     }
     return { rows: out, lines };
@@ -2710,8 +2769,8 @@ export function renderReadings(
     .filter((entry) => keep.includes(entry.line));
   // Padding the first segment of each line to a common width lines the
   // boundaries up down the bar. It yields to the width limit, line by line,
-  // inside `alignColumns`.
-  const aligned = alignColumns(surviving.map((entry) => entry.row), maxWidth);
+  // and only then are the spare columns offered (specs/083-statusline-info).
+  const aligned = layLines(surviving.map((entry) => entry.row), maxWidth);
   // `CLAUDE_STATUSLINE_BLOCK=1`: every line is padded to the widest one with
   // spaces on `mantle`, so the right edge is a block and not a ragged one.
   const block = process.env.CLAUDE_STATUSLINE_BLOCK === "1" && colourEnabled();

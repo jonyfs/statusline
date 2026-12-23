@@ -45,7 +45,9 @@ await test("the pool holds one entry per segment the fixture draws", () => {
 
 await test("every pooled entry carries text and a palette colour", () => {
   for (const entry of renderReadings(readings(), PAYLOAD, { ...opts, asPool: true })) {
-    assert(typeof entry.text === "string" && entry.text.length, `${entry.key} has no text`);
+    // A state that only spare columns show has a mark and no text (specs/083).
+    const drawn = entry.text ?? entry.mark;
+    assert(typeof drawn === "string" && drawn.length, `${entry.key} has no text`);
     assert(typeof entry.color === "string" && entry.color.length, `${entry.key} has no colour`);
     assert(!/^#/.test(entry.color), `${entry.key} carries a raw hex instead of a token`);
   }
@@ -53,10 +55,30 @@ await test("every pooled entry carries text and a palette colour", () => {
 
 await test("the pool's text is the text the bar renders", () => {
   const pool = renderReadings(readings(), PAYLOAD, { ...opts, asPool: true });
-  const drawn = strip(renderReadings(readings(), PAYLOAD, opts));
+  // The pool also holds what is off by default, so the page can offer it.
+  const arrangement = { version: 1, segments: Object.fromEntries(SEGMENTS.filter((s) => s.on === false).map((s) => [s.key, { on: true }])) };
+  const drawn = strip(renderReadings(readings(), PAYLOAD, { ...opts, arrangement, arrangementOrigin: "test" }));
   for (const entry of pool) {
-    assert(drawn.includes(entry.text.trim()), `${entry.key}'s text is not on the bar`);
+    assert(drawn.includes((entry.text ?? entry.mark).trim()), `${entry.key}'s text is not on the bar`);
   }
+});
+
+await test("the pool says what a chip may do with spare columns, resolved for the account (specs/083)", () => {
+  const poolOf = (sources, payload = PAYLOAD) => {
+    const pool = renderReadings(gather(payload, { ...SOURCES, ...sources }, { now: FIXED_NOW * 1000 }), payload, { ...opts, asPool: true });
+    return (key) => pool.find((p) => p.key === key);
+  };
+  const working = { getSessionActivity: () => ({ ...SOURCES.getSessionActivity(), background: { agents: 1, shells: 2 } }) };
+  const credits = poolOf(working);
+  assert(credits("activity").spare?.as === "widen" && / 1 agent · 2 shells $/.test(credits("activity").wide), "the longer activity text is not pooled");
+  assert(credits("promptCache").spare?.as === "mark" && credits("promptCache").mark, "the cache mark is not pooled for a credits account");
+  assert(credits("cacheHit").spare === undefined, "the ratio takes part in the fit on a credits account");
+  assert(credits("sessionName").spare?.as === "enter", "the name's rule is not pooled");
+  // Copilot's fields leave, since the ratio without credits is Claude Code's.
+  const { ai_used, ...claude } = PAYLOAD;
+  const plain = poolOf({ getUsageCredits: () => null }, claude);
+  assert(plain("cacheHit").spare?.as === "enter", "the ratio takes only spare columns without credits");
+  assert(plain("promptCache").spare === undefined, "the mark is for credits accounts only");
 });
 
 await test("the pull request keeps its link in the pool", () => {

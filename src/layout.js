@@ -201,7 +201,7 @@ export function rowWidth(row) {
  * always kept: a bar with one thing on it that overflows by a column beats a
  * bar with nothing on it.
  */
-export function fitToWidth(row, width = terminalWidth()) {
+function fitBase(row, width) {
   if (rowWidth(row) <= width) return row;
 
   // A pinned segment (the help chip) is kept while there is room for it. Its
@@ -215,13 +215,13 @@ export function fitToWidth(row, width = terminalWidth()) {
     const free = row.filter((s) => !s.pinned);
     let budget = width - rowWidth(pinned);
     while (budget > 0) {
-      const fitted = new Map(fitToWidth(free, budget).map((s) => [s.key, s]));
+      const fitted = new Map(fitBase(free, budget).map((s) => [s.key, s]));
       const out = row.filter((s) => s.pinned || fitted.has(s.key)).map((s) => (s.pinned ? s : fitted.get(s.key)));
       const over = rowWidth(out) - width;
       if (over <= 0) return out;
       budget -= over;
     }
-    return fitToWidth(
+    return fitBase(
       row.map((s) => (s.pinned ? { ...s, pinned: false } : s)),
       width
     );
@@ -305,6 +305,86 @@ export function fitToWidth(row, width = terminalWidth()) {
 }
 
 /**
+ * The chips of a row that are fitted the way the bar always fitted them. A
+ * chip whose rule is `enter`, or that has only a mark to show, is left out: it
+ * may take what the others leave, and never makes one of them give way.
+ */
+export function baseChips(row) {
+  return row.filter((s) => s.spare?.as !== "enter" && s.text !== undefined);
+}
+
+/** What a chip may draw with columns left over, longest first, given what is drawn. */
+function offersOf(s, drawn) {
+  const standing = drawn.get(s.key);
+  switch (s.spare.as) {
+    // The longer text, for a chip that kept its full one.
+    case "widen":
+      return s.wide && standing && standing.text === s.text ? [s.wide] : [];
+    case "enter":
+      return s.text === undefined ? [] : [s.text, ...(s.variants || [])];
+    // The bare mark, for a chip that is not drawn and whose state no other chip shows.
+    case "mark":
+      return s.mark && !standing && !drawn.has(s.spare.unless) ? [s.mark] : [];
+    default:
+      return [];
+  }
+}
+
+/**
+ * Fits a row the way every row was fitted before the offers existed. The
+ * chips that only take spare columns wait for `layLines`.
+ */
+export function fitToWidth(row, width = terminalWidth()) {
+  const candidates = baseChips(row);
+  return candidates.length ? fitBase(candidates, width) : [];
+}
+
+/** A chip widened with trailing spaces to a number of columns, and by how much. */
+function padTo(s, columns) {
+  const pad = columns - displayWidth(s.text);
+  return pad > 0 ? { ...s, text: s.text + " ".repeat(pad), pad: (s.pad ?? 0) + pad } : s;
+}
+const unpadded = (s) => (s.pad ? { ...s, text: s.text.slice(0, -s.pad), pad: 0 } : s);
+
+/**
+ * Offers a line the columns it has left (specs/083-statusline-info).
+ *
+ * `line` is the row as it was fitted and aligned. A chip with a `spare` rule
+ * is offered the remaining columns, highest priority first, and takes them
+ * only when the line still fits with every other chip exactly as it was, the
+ * padding of the first one included. So an offered chip is the first to leave
+ * as a window narrows, whatever its priority, and it never costs another chip
+ * a column. An offer does not open a line: an empty one stays empty.
+ *
+ * `spare` is the rule in force (`spareFor` in `src/segments.js`), already
+ * resolved for the account.
+ */
+function offerSpare(row, line, width) {
+  const offered = row.filter((s) => s.spare).sort((a, b) => b.priority - a.priority);
+  if (!line.length || !offered.length) return line;
+
+  // The column the lines meet at, when this one is padded to reach it. It
+  // belongs to whichever chip opens the line, a longer form or an entering
+  // chip included.
+  const boundary = line[0].pad ? displayWidth(line[0].text) : 0;
+  let drawn = new Map(line.map((s) => [s.key, unpadded(s)]));
+  // In the row's own order, since the gaps between groups depend on neighbours.
+  const laid = (chips) => {
+    const [first, ...rest] = row.filter((s) => chips.has(s.key)).map((s) => chips.get(s.key));
+    return [padTo(first, boundary), ...rest];
+  };
+  for (const s of offered) {
+    for (const text of offersOf(s, drawn)) {
+      const next = new Map(drawn).set(s.key, { ...s, text });
+      if (rowWidth(laid(next)) > width) continue;
+      drawn = next;
+      break;
+    }
+  }
+  return laid(drawn);
+}
+
+/**
  * Pads the first segment of every line to a common width, so the boundaries
  * line up down the bar and four lines read as one small table.
  *
@@ -324,8 +404,22 @@ export function alignColumns(lines, width = terminalWidth()) {
     const padding = target - displayWidth(first.text);
     if (padding <= 0) return line;
     if (rowWidth(line) + padding > width) return line;
-    return [{ ...first, text: first.text + " ".repeat(padding) }, ...line.slice(1)];
+    return [padTo(first, target), ...line.slice(1)];
   });
+}
+
+/**
+ * The lines as they are drawn: aligned, then offered what is left over. Each
+ * entry is a `row`, every chip that could be on the line, and `fitted`, what
+ * `fitToWidth` kept of it. The renderer and the composer page both end here.
+ *
+ * The offers come after the alignment, so none of them is paid for with the
+ * padding a line already had. The second pass follows a first chip that took
+ * its longer form. It only adds: a line without room keeps the padding it has.
+ */
+export function layLines(lines, width = terminalWidth()) {
+  const aligned = alignColumns(lines.map(({ fitted }) => fitted), width);
+  return alignColumns(lines.map(({ row }, i) => offerSpare(row, aligned[i], width)), width);
 }
 
 /**

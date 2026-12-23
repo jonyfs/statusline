@@ -11,7 +11,7 @@
  *
  * The page does not approximate the bar. It is handed the renderer's own
  * modules and the real segment values for one fixed session, and composes
- * with `resolveArrangement`, `fitToWidth`, `alignColumns` and `renderRow` —
+ * with `resolveArrangement`, `fitToWidth`, `layLines` and `renderRow` —
  * the same four calls the terminal makes. A design it shows is therefore a
  * design the renderer can draw, which is the whole reason for building a page
  * rather than a mockup.
@@ -164,8 +164,10 @@ const glyphs = JSON.parse(readFileSync(path.join(ROOT, "src", "preview", "glyphs
 
 // Registry rows the page needs. Priority and colour travel so the page can
 // explain what a narrow terminal will do, not so it can change them.
-const registry = SEGMENTS.map(({ key, line, order, priority, colour, source }) => ({
-  key, line, order, priority, colour, source,
+// Whether a segment is on by default travels too. What it may do with spare
+// columns does not: that depends on the account, so the pool carries it.
+const registry = SEGMENTS.map(({ key, line, order, priority, colour, source, on }) => ({
+  key, line, order, priority, colour, source, on: on !== false,
 }));
 
 const pooledKeys = new Set(pools.nerd.map((s) => s.key));
@@ -372,11 +374,14 @@ function composeAnsi(width, glyphMode, arrangement) {
       })
       .filter(Boolean);
     if (!row.length) continue;
-    rows.push(fitToWidth(row, width));
+    const fitted = fitToWidth(row, width);
+    // Only chips that take spare columns: they open no line.
+    if (!fitted.length) continue;
+    rows.push({ row, fitted });
     lines.push(line);
   }
   if (!rows.length) return { ansi: "", lines: [], resolved };
-  const aligned = alignColumns(rows, width);
+  const aligned = layLines(rows, width);
   const ansi = aligned
     .map((row) => renderRow(PALETTES[state.flavor], row, { asciiArrows: glyphMode !== "nerd", width }))
     .join("\\n");
@@ -394,7 +399,7 @@ function warningsFor(resolved) {
       .map((p) => POOLS[state.glyphs].find((s) => s.key === p.key))
       .filter(Boolean);
     if (!row.length) continue;
-    const widest = Math.max(...row.map((s) => displayWidth(s.text) + 1));
+    const widest = Math.max(...row.map((s) => displayWidth(s.text ?? s.mark) + 1));
     if (widest > narrow) {
       out.push(\`Line \${line} holds a segment wider than \${narrow} columns, so that line cannot fit the narrowest terminal this page offers.\`);
     }
@@ -451,7 +456,7 @@ function tidy() {
   for (const [key, value] of Object.entries(state.arrangement.segments)) {
     const registryRow = REGISTRY.find((r) => r.key === key);
     if (registryRow) {
-      if (value.on === true) delete value.on;
+      if (value.on === registryRow.on) delete value.on;
       if (value.line === registryRow.line) delete value.line;
       if (value.order === registryRow.order) delete value.order;
     }
@@ -470,9 +475,7 @@ function setLine(key, line) {
 }
 
 function toggle(key) {
-  const on = placementOf(key).on;
-  if (on) entry(key).on = false;
-  else delete entry(key).on;
+  entry(key).on = !placementOf(key).on;
   changed();
 }
 

@@ -104,6 +104,7 @@ WANTED = {
     "F08EA": 0xF08EA,  # nf-md-hammer: working
     "F0176": 0xF0176,  # nf-md-coffee: idle
     "F0431": 0xF0431,  # nf-md-puzzle: the active skills
+    "F04F9": 0xF04F9,  # nf-md-tag: the session's name (specs/083)
     "F06A9": 0xF06A9,  # nf-md-robot: the model
     # Names that lied: F09DA is listed as "brain" and draws a boxed chevron,
     # and F44E is listed as "stopwatch" and draws three flat bars.

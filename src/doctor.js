@@ -25,7 +25,7 @@ import { loadCopilotSettings, copilotPadding } from "./copilotSettings.js";
 import { checkInstall, projectOverrides, harnessStatus } from "./install.js";
 import { peekUpdateNotice, readBehaviour, updatesLine, REPO_ROOT as UPDATE_ROOT } from "./updateCheck.js";
 import { repoKey, readEntry } from "./cache.js";
-import { SEGMENT_ABOUT, SEGMENTS as REGISTRY } from "./segments.js";
+import { SEGMENT_ABOUT, SEGMENTS as REGISTRY, segment as registryRow, spareFor } from "./segments.js";
 import {
   getDirLabel,
   getDirUrl,
@@ -103,7 +103,7 @@ const DESCRIBE = {
   projection: ["samples", (v) => (v?.length ? `${v.length} samples` : null)],
   sevenDay: ["sevenDay", (v, now, readings) => describeWindow(v, readings?.sevenDayReset?.value, now)],
   promptCache: ["promptCache", (v) => describePromptCache(v)],
-  cacheHit: ["promptCache", (v) => (typeof v?.hitRatio === "number" ? `${Math.round(v.hitRatio * 100)}% of input tokens read from cache` : null)],
+  cacheHit: ["promptCache", (v, now, readings) => (typeof v?.hitRatio === "number" && !hitRatioBarred(v, readings) ? `${Math.round(v.hitRatio * 100)}% of input tokens read from cache` : null)],
   account: [
     "account",
     (v, now, readings) =>
@@ -154,6 +154,31 @@ const DESCRIBE = {
   ],
   codexCredits: ["codexCredits", (v) => (v ? `${v.balance} credits (rollout)` : null)],
   chatQuota: ["copilotQuota", (v) => describeQuota(v, "chat")],
+};
+
+/** Whether the account pays from usage credits, as the renderer means it. */
+const withCredits = (readings) => Boolean(readings?.usageCredits?.value?.enabled);
+
+/** Why a hit ratio the payload carries is still not drawn, or null when it may be. */
+function hitRatioBarred(pc, readings) {
+  // In the fit rather than offered spare columns: drawn whenever it is reported.
+  if (!spareFor(registryRow("cacheHit"), { credits: withCredits(readings) })) return null;
+  if (readings?.harness?.value !== "claude") return "Claude Code only";
+  return pc.observed ? null : "caching has not been observed in this session";
+}
+
+/** Where a value comes from, when the source column alone does not say it. */
+const SOURCE_NOTES = {
+  activity: "agents and shells are counted apart from the session transcript",
+  sessionName: "session_name in the payload, cut to 24 columns on the bar",
+  cacheHit: "prompt_cache.hit_ratio in the payload",
+};
+
+/** What a segment may do with spare columns, in words. */
+const SPARE_NOTES = {
+  widen: "its longer form takes spare columns only, and is the first to go",
+  enter: "takes spare columns only, so it is the first to go on a narrow terminal",
+  mark: "without room for its text, its state is one glyph in spare columns",
 };
 
 /** One monthly quota as its chip draws it, with where the figure came from. */
@@ -233,6 +258,11 @@ function absenceReason(segment, reading, readings, now) {
   }
   if (segment.key === "aiCredits" && reading.value == null) return "no AI credits used this session yet";
   if (reading.error) return `source failed: ${reading.error}`;
+  if (segment.key === "cacheHit") {
+    const pc = reading.value;
+    if (typeof pc?.hitRatio !== "number") return "the payload carries no prompt_cache.hit_ratio yet";
+    return hitRatioBarred(pc, readings) ?? "not rendered";
+  }
   if (segment.key === "promptCache") {
     const pc = reading.value;
     if (!pc) return "not in the payload: Claude Code 2.1.283+ sends it after the first response";
@@ -275,11 +305,6 @@ function absenceReason(segment, reading, readings, now) {
         ? "no fresh cachedUsageUtilization for the signed-in account in ~/.claude.json (Claude Code refreshes it for /usage; a figure older than a day is not shown)"
         : "extra usage is off on the signed-in account, or Claude Code has no fresh cachedUsageUtilization in ~/.claude.json (it refreshes it for /usage; a figure older than a day is not shown)";
     }
-    if (segment.key === "cacheHit") {
-      return readings?.usageCredits?.value?.enabled
-        ? "the payload carries no prompt_cache.hit_ratio yet"
-        : "drawn only beside the credits chip (a seat billed by usage, or extra usage on)";
-    }
     if (segment.key === "sevenDayRate") return "no 7-day window, or fewer than five samples over a minute";
     if (segment.key === "weeklyModels") return "the /usage cache carries no per-model week for this account";
     if (segment.key === "permissionMode") return "the default mode, or no permission-mode entry in the transcript's tail";
@@ -289,6 +314,7 @@ function absenceReason(segment, reading, readings, now) {
     }
     if (segment.key === "account") return "no signed-in Claude account in ~/.claude.json (under Codex the chip names the plan; Copilot and OpenCode read nothing)";
     if (segment.key === "spendPace") return "the payload carries no dollar amounts for the spend limit (needs Claude Code 2.1.284 and a gateway that sends them)";
+    if (segment.key === "sessionName") return "no name in the payload";
     if (segment.key === "effort") return "the payload carries no effort level";
     if (segment.key === "outputStyle") return "no output style set";
     return "nothing to show";
@@ -302,6 +328,13 @@ function absenceReason(segment, reading, readings, now) {
     return "a clean tree adds no counters";
   }
   return "not rendered";
+}
+
+/** Who switched a segment off: the registry, which names the way to turn it on, or the reader. */
+export function offReason(segment, arrangement) {
+  const byReader = segment.on !== false || arrangement?.segments?.[segment.key]?.on === false;
+  if (byReader) return "switched off by the arrangement";
+  return `off by default; ${segment.setting ? `${segment.setting} draws it, or ` : ""}an arrangement that turns it on${segment.setting ? "" : " draws it"}`;
 }
 
 /**
@@ -432,15 +465,20 @@ export function buildReport(payload, { now = Date.now(), live = true, probe } = 
       arranged: placed.line !== segment.line || placed.order !== segment.order,
       on: placed.on !== false,
       rendered: Boolean(shown && value !== null && placed.on !== false),
-      value: value ?? "—",
+      // A name that is switched off stays out of the report too: a diagnostic
+      // is pasted into an issue more often than a bar is.
+      value: segment.key === "sessionName" && placed.on === false ? "—" : value ?? "—",
       source: reading?.source ?? "none",
       ageMs: Math.max(0, Math.round(ageMs(reading, now))),
       fresh: reading?.fresh ?? false,
       tookMs: reading?.tookMs ?? 0,
     };
     if (!row.rendered) {
-      row.reason = row.on ? absenceReason(segment, reading, readings, now) : "switched off by the arrangement";
+      row.reason = row.on ? absenceReason(segment, reading, readings, now) : offReason(segment, layout.arrangement);
     }
+    const spare = spareFor(segment, { credits: withCredits(readings) });
+    const note = [SOURCE_NOTES[segment.key], spare && SPARE_NOTES[spare.as]].filter(Boolean).join("; ");
+    if (note) row.note = note;
 
     // FR-004/FR-005, specs/008-skills-line-completeness: which path
     // answered (hook vs the slower transcript fallback), and — for a
@@ -862,6 +900,8 @@ export function formatReport(report) {
     header,
     "-".repeat(header.length),
     ...rows,
+    "",
+    ...report.segments.filter((row) => row.note).map((row) => `${row.key}: ${row.note}`),
   ].join("\n");
 }
 

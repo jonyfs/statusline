@@ -27,6 +27,8 @@ const NOW_MS = FIXED_NOW * 1000;
 
 export const PAYLOAD = {
   session_id: "composer",
+  // Drawn only when the page turns it on: the segment is off by default (specs/083).
+  session_name: "Tidy the release notes",
   model: { display_name: "Opus 5" },
   effort: { level: "high" },
   cwd: "/Users/dev/projects/statusline",

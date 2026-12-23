@@ -40,6 +40,18 @@ export const PRIORITY_BANDS = {
  *   identity — the segment's own palette colour, meaning nothing but itself
  *   ramp     — green, yellow, red by level, on segments that carry a limit
  *   change   — brightens for 30 seconds after the value changed
+ *
+ * Three optional fields, all from specs/083-statusline-info:
+ *   on    — `false` for a segment that is off until a setting or an
+ *           arrangement turns it on. Absent means on.
+ *   setting — the environment setting that turns such a segment on, written
+ *           as a person types it. The doctor quotes it.
+ *   spare — what the segment may do with columns the fit left over, and never
+ *           with columns another segment uses. `as` is `widen` (a longer text),
+ *           `enter` (the whole chip, which then takes no part in the fit) or
+ *           `mark` (one glyph when the chip itself did not fit). `when` limits
+ *           the rule to accounts with or without credits; `unless` names a
+ *           segment that makes it unnecessary while drawn on the same line.
  */
 export const SEGMENTS = [
   // Line 1: where you are, and what state it is in.
@@ -81,7 +93,7 @@ export const SEGMENTS = [
   // Line 2: what is shaping the work.
   { key: "skills", line: 2, order: 10, priority: 76, colour: "change", source: "transcript" },
   { key: "todo", line: 2, order: 20, priority: 70, colour: "identity", source: "transcript" },
-  { key: "activity", line: 2, order: 30, priority: 68, colour: "identity", source: "transcript" },
+  { key: "activity", line: 2, order: 30, priority: 68, colour: "identity", source: "transcript", spare: { as: "widen" } },
   // The tool calls so far (specs/073-session-totals): after what the session is doing.
   { key: "toolCalls", line: 2, order: 35, priority: 46, colour: "identity", source: "transcript" },
   // The permission mode (specs/075), after what the session is doing; the
@@ -90,6 +102,10 @@ export const SEGMENTS = [
   { key: "mcp", line: 2, order: 38, priority: 41, colour: "identity", source: "cache" },
   // The editor's vim mode, when vim mode is on (specs/027-bar-polish).
   { key: "vim", line: 2, order: 40, priority: 42, colour: "identity", source: "payload" },
+  // The session's name (specs/083-statusline-info). Off until asked for, since
+  // Claude Code can write it from the conversation and a bar is seen on shared
+  // screens. It only takes spare columns, so it is the first thing to go.
+  { key: "sessionName", line: 2, order: 42, priority: 40.5, colour: "identity", source: "payload", on: false, setting: "CLAUDE_STATUSLINE_SESSION_NAME=on", spare: { as: "enter" } },
 
   // Line 3: what is running, and what it is running out of.
   //
@@ -151,11 +167,12 @@ export const SEGMENTS = [
   // moment its state changes what you do next (specs/025-prompt-cache-chip).
   // Actionable, so it sits under the allowances and the model and above the
   // burn rate. Order 54 moves nothing that was already on the line.
-  { key: "promptCache", line: 3, group: "gauges", order: 54, priority: 80, colour: "ramp", source: "payload" },
-  // The standing hit ratio for a credits seat (specs/071), after the state chip.
+  { key: "promptCache", line: 3, group: "gauges", order: 54, priority: 80, colour: "ramp", source: "payload", spare: { as: "mark", when: "withCredits", unless: "cacheHit" } },
+  // The standing hit ratio (specs/071), after the state chip. For an account
+  // without credits it only takes spare columns (specs/083-statusline-info).
   // Below the savings figure, like the account: a tight line keeps the
   // windows and the credits before it keeps the ratio.
-  { key: "cacheHit", line: 3, group: "gauges", order: 54.5, priority: 64, colour: "ramp", source: "payload" },
+  { key: "cacheHit", line: 3, group: "gauges", order: 54.5, priority: 64, colour: "ramp", source: "payload", spare: { as: "enter", when: "withoutCredits" } },
   { key: "duration", line: 3, group: "savings", order: 55, priority: 50, colour: "identity", source: "payload" },
   // What the session has spent (specs/073-session-totals), beside how long it has run.
   { key: "sessionTokens", line: 3, group: "savings", order: 55.5, priority: 47, colour: "identity", source: "transcript" },
@@ -179,6 +196,21 @@ const BY_KEY = new Map(SEGMENTS.map((s) => [s.key, s]));
 /** One segment by key, or undefined. */
 export function segment(key) {
   return BY_KEY.get(key);
+}
+
+/**
+ * What a segment may do with spare columns on this account, or null.
+ *
+ * `credits` is whether the account pays from usage credits. `unless` travels
+ * with the rule and is judged by the layout, the one place that knows what is
+ * drawn. The renderer, the composer page and the doctor all ask here.
+ */
+export function spareFor(row, { credits = false } = {}) {
+  const rule = row?.spare;
+  if (!rule) return null;
+  if (rule.when === "withCredits" && !credits) return null;
+  if (rule.when === "withoutCredits" && credits) return null;
+  return rule;
 }
 
 /** Every segment on a line, in render order. */
@@ -230,7 +262,7 @@ export const SEGMENT_ABOUT = {
   alerts: "Open Dependabot and code-scanning alerts of the repository, refreshed hourly; nothing where the endpoints refuse.",
   issues: "Open issues of the repository, pull requests excluded, refreshed every ten minutes; nothing at zero or where issues are switched off. Opens the repository's issue list.",
   branchAge: "How long since the branch's first commit past the default branch.",
-  activity: "What the session is doing: working (the transcript grew in the last ten seconds, or a subagent of this session is running, with a spinner that turns once a redraw), idle, sleeping after five quiet minutes, or your turn when its newest entry is a question or a plan that has no answer yet. Nothing emits \"thinking now\", so this is the honest approximation.",
+  activity: "What the session is doing: working (the transcript grew in the last ten seconds, or a subagent of this session is running, with a spinner that turns once a redraw), idle, sleeping after five quiet minutes, or your turn when its newest entry is a question or a plan that has no answer yet. While background jobs run it counts agents and shells apart, or their total when the line has no room for both counts. Nothing emits \"thinking now\", so this is the honest approximation.",
   model: "The model answering, and how much of its context window this session carries.",
   effort: "The reasoning effort it is running at.",
   fastMode: "Fast mode, shown only while it is on, because it spends the limits faster.",
@@ -240,15 +272,16 @@ export const SEGMENT_ABOUT = {
   premiumQuota: "Copilot CLI only: how much of this month's premium request allowance the account has used, and the date it resets. GitHub reports it to `gh`; absent when `gh` is missing or signed out, or the plan has no such allowance.",
   chatQuota: "Copilot CLI only: how much of this month's chat allowance the account has used, and the date it resets. From the same GitHub lookup as the premium quota.",
   vim: "The editor's vim mode, shown only while vim mode is on.",
+  sessionName: "The session's name as Claude Code reports it, cut to 24 columns. Off unless CLAUDE_STATUSLINE_SESSION_NAME=on or an arrangement turns it on, because the name can come from the conversation and a screen gets shared. The first chip to leave line 2.",
   context: "How full the context window is. The one figure that carries its level in colour alone, at the owner's decision.",
   fiveHour: "The five-hour usage window and when it comes back. It counts down, because inside a day a reset is something you wait out.",
   burnRate: "How fast the five-hour window is being spent, measured across recent samples. A percentage says where you are; a rate says whether you arrive before the reset.",
   codexWindow: "Codex CLI only: a usage window that is neither five hours nor seven days, named by its length, such as the free plan's `30d`, with its reset. Absent when Codex reports no such window.",
   codexCredits: "Codex CLI only: the credit balance Codex reports. Absent when the account has no credits, or unlimited ones.",
   sevenDay: "The seven-day usage window and when it comes back. It names the day, because beyond a day a reset is something you plan around.",
-  promptCache: "The prompt cache, shown only when it matters: warm with minutes left once it is close to expiring, or cold with the tokens the next request writes again and the likely reason it was lost. Silent while there is time to spare.",
+  promptCache: "The prompt cache, shown only when it matters: warm with minutes left once it is close to expiring, or cold with the tokens the next request writes again and the likely reason it was lost. Silent while there is time to spare. Where the credits chip draws, the bare icon takes free columns when neither this chip nor the hit ratio fitted.",
   account: "The signed-in Claude account's organisation and the kind of account (subscriber, budget, credits, api); CLAUDE_STATUSLINE_ACCOUNT=email shows the address instead, off hides it. Under Codex, the plan the rollout names.",
-  cacheHit: "The prompt cache's hit ratio, standing, wherever the credits chip draws: the share of input tokens read from cache rather than paid in full. Bands inverted: below 40% is critical.",
+  cacheHit: "The prompt cache's hit ratio, the share of input tokens read from cache rather than paid in full. Standing wherever the credits chip draws; on any other Claude Code account it only takes columns the rest of line 3 leaves free. Bands inverted: below 40% is critical.",
   usageCredits: "The share of your monthly usage credits used, with the day and the week when Claude Code reports them, from the figure Claude Code caches for its own /usage screen in ~/.claude.json. Percentages only, never the amounts, since a screen gets shared. Drawn while extra usage is enabled on the signed-in account: for a seat billed by usage it is the only allowance, and it has no 5-hour or 7-day window. As fresh as Claude Code's last fetch, and absent past a day. A seat with extra usage off reads credits off; a figure more than six hours old loses its band and says its age after twelve.",
   sevenDayRate: "How fast the 7-day window is going, in points per day, measured over the last minutes the way the 5-hour burn rate is.",
   weeklyModels: "The per-model weekly windows Claude Code caches for /usage (opus, sonnet), each with its share used, in the band of the highest.",

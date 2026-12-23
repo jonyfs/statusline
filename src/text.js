@@ -33,6 +33,8 @@
  * `displayWidth` exists to measure.
  */
 
+import { displayWidth } from "./theme.js";
+
 // C0 (U+0000-U+001F), DEL (U+007F), and C1 (U+0080-U+009F). C1 is included
 // because a terminal decoding Latin-1 reads U+009B as a CSI introducer, which
 // makes it an escape by another spelling.
@@ -49,4 +51,24 @@ export function plainText(value) {
   if (typeof value !== "string") return null;
   const cleaned = value.replace(CONTROL, " ").replace(/\s+/g, " ").trim();
   return cleaned ? cleaned : null;
+}
+
+const characters = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+/**
+ * A title cut to a number of terminal columns, its end replaced by `…`.
+ *
+ * The end goes because a title says the most at its start, the opposite of a
+ * path. Whole characters only, so a wide one that would pass the limit is left
+ * out, and no space is left hanging before the mark.
+ */
+export function cutToWidth(value, columns) {
+  if (displayWidth(value) <= columns) return value;
+  const room = columns - displayWidth("\u2026");
+  let kept = "";
+  for (const { segment } of characters.segment(value)) {
+    if (displayWidth(kept + segment) > room) break;
+    kept += segment;
+  }
+  return `${kept.trimEnd()}\u2026`;
 }

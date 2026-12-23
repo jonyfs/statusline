@@ -22,7 +22,7 @@ the code does, because they *are* what the code does.
 | Line | What's on it |
 |---|---|
 | 1 | Working directory, repository, branch, worktree, uncommitted and untracked counts, lines this session changed, merge conflicts, commits to push and pull, open pull request with its merge state, checks, reviewers awaited, threads, size and age, the repository's open alerts and open issues, the branch's age, last CI run, and the statusline's own update state |
-| 2 | Skills used recently, as one list with the running one in emphasis and its duration, then todo progress, whether Claude is working or idle, the permission mode when it is not the default, the tool calls so far, the MCP servers configured, and the vim mode while vim mode is on |
+| 2 | Skills used recently, as one list with the running one in emphasis and its duration, then todo progress, whether Claude is working or idle with the background agents and shells still running, the permission mode when it is not the default, the tool calls so far, the MCP servers configured, the vim mode while vim mode is on, and the session's name when `CLAUDE_STATUSLINE_SESSION_NAME=on` |
 | 3 | The signed-in account, model and effort level, `fast` while fast mode is on, the context window (`200k+` past the long-context threshold), the 5-hour and 7-day windows each with its own reset, the week's rate and the per-model weeks when Claude Code caches them, the spend limit where a gateway reports one, the share of the monthly usage credits used where Claude Code has cached it, the prompt cache when it is about to go cold or has, burn rate with the time it runs out, session duration, rtk savings The `?` at the right end opens the help page. |
 
 A segment with nothing to say is dropped rather than shown empty, so the bar
@@ -653,7 +653,10 @@ Code's own fetches of the figure over the last day, and `+1.2% session`, how far
 it moved since this session's first redraw; neither is projected to the cap,
 because the cache names no reset. A standing `󰞌 82%` chip shows the prompt
 cache's hit ratio wherever the credits chip draws, with the bands inverted,
-because paying full price for input is the one cost a session controls. The
+because paying full price for input is the one cost a session controls. On any
+other Claude Code account the chip reads `cache 82%` and only takes columns the
+rest of line 3 leaves free, so it needs a very wide terminal and never costs
+another chip anything (specs/083-statusline-info). The credits
 chip ends with when the cap comes back, as a day and a time in your computer's
 zone: the cache's own reset when Claude Code has one, else the first of next
 month at midnight marked `~dec 1 00:00`, since neither Claude Code's cache nor
@@ -721,7 +724,9 @@ The reasons read `tools changed`, `prompt changed`, `model changed`,
 no reason, since that is what cold means. On a narrow terminal the reason goes
 first, then the token count, and then the chip. All of it comes from the
 `prompt_cache` block that Claude Code 2.1.283 and later send, so nothing is
-estimated, and nothing is turned into a price. The `doctor` row adds the hit
+estimated, and nothing is turned into a price. Where the credits chip draws, a line
+too narrow for the hit ratio still shows the bare cache icon when the cache is cold
+or closing, if there is a place for it. The `doctor` row adds the hit
 ratio and the miss count.
 
 **An older Claude Code that doesn't send rate-limit fields.** Unknown values
@@ -743,6 +748,11 @@ disappears. The first segment of every line is padded to the same width, so
 the boundaries line up down the bar and the three lines read as one small
 table — unless the padding would push a line past the limit, in which case
 that line keeps its width and gives up the alignment.
+
+Four things only use columns left over once every other chip has been placed:
+the separate agent and shell counts, the session's name, the hit ratio on an
+account without credits, and the bare cache icon on one with them. None of them
+shortens or removes another chip.
 
 Six segments are the last to go: context, branch, directory, the 5-hour
 window, the model, and the 7-day window. A seventh joins them behind a gateway
@@ -956,7 +966,20 @@ used more distinct skills than it lists (from the hook's log). `plan`, `auto`, `
 `bypass` in red. `tools 42` counts the tool calls the session has made, summed from the transcript
 as it is written. `mcp 4` counts the MCP servers configured for the directory (the user's, the
 project's `.mcp.json` minus the ones disabled here, and the project-local ones); the doctor names
-them. The activity chip's `· 2 bg` is the background shells and agents still running.
+them. The activity chip counts what still runs in the background, `· 1 agent · 2 shells`, and goes back
+to the single total, `· 3 bg`, when line 2 has no room for the two counts (specs/083-statusline-info).
+
+### The session's name
+
+Several terminals open on one repository show the same directory and branch. With
+`CLAUDE_STATUSLINE_SESSION_NAME=on`, line 2 also carries the name Claude Code reports for the
+session, `󰓹 Tidy the release notes`, cut to 24 columns with `…` when it is longer. It is the first
+chip to leave the line when room is short, and a session with no name shows nothing.
+
+Claude Code can generate a session's name from the conversation. With this setting on, the name is visible to anyone who sees your terminal, including in shared screens, recordings and screenshots.
+
+An arrangement can turn the chip on or off as well (`"sessionName": { "on": true }`). It wins over
+the variable, and `CLAUDE_STATUSLINE_OMIT=sessionName` wins over both.
 
 ## Reading a level at a glance
 
@@ -1294,7 +1317,7 @@ the terminal decides what survives, by the same priority table as everywhere
 else.
 
 The output style, the agent name and the session name all lived here at one
-point and came off on 2026-08-26: none of them changes often enough to hold a
+point and came off on 2026-08-26 (the session name can be turned back on, on line 2, as described below): none of them changes often enough to hold a
 permanent slot next to two things that do. Model and effort are separate
 segments on purpose: they
 are different settings, and until recently the output style was rendered in
@@ -1329,6 +1352,7 @@ can also carry its own settings in a file, which is the next section.
 | `CLAUDE_STATUSLINE_EVENT_EMOJI=1` | In the Nerd Font tier, draws 💥, 🔥 and 🚀 for conflicts, a critical burn rate and an applied update |
 | `CLAUDE_STATUSLINE_ACCOUNT` | `org` (default) draws the signed-in Claude account's organisation and kind on line 3, `email` the address instead, `tier` the seat's tier beside the organisation, `off` nothing |
 | `CLAUDE_STATUSLINE_SESSION_SHARE=1` | Adds `session 0.4%` to the credits chip: the session's estimated cost as a share of the month's cap. The one estimated figure on the bar, off by default |
+| `CLAUDE_STATUSLINE_SESSION_NAME=on` | Draws the session's name on line 2, cut to 24 columns, while the line has room to spare. Off by default: the name can describe private work, see [the session's name](#the-sessions-name) |
 | `CLAUDE_STATUSLINE_LABELS=on` | Puts the words back on the chips whose icon says the same: `credits 11%`, `rtk 81% saved`, `cache 82%` beside a separate `cache cold`, `Acme · credits` |
 | `CLAUDE_STATUSLINE_CREDITS_RESET=off` | Drops the estimated `~dec 1 00:00` from the credits chip. A reset the cache itself carries is still drawn |
 | `CLAUDE_STATUSLINE_RESET=clock` | Draws every window's reset as a moment in your computer's zone (`13:45`, `tmrw 09:00`, `thu 18:00`) instead of a countdown |
@@ -1363,7 +1387,7 @@ that live in a repository travel to everyone who clones it.
 
 ## Arranging the bar yourself
 
-The default puts fifty-two segments on three lines, and it is a default
+The default puts fifty-three segments on three lines, and it is a default
 rather than a verdict. `doctor --explain` lists every segment key. If you
 want the burn rate first, the pull request last and the savings figure gone,
 say so in an arrangement:
@@ -1384,7 +1408,7 @@ Three things per segment, and all three are position:
 
 | Field | What it does |
 |---|---|
-| `on` | `false` takes the segment off the bar, whatever its priority |
+| `on` | `false` takes the segment off the bar, whatever its priority. `true` puts one on that is off by default, such as `sessionName` |
 | `line` | 1 to 4. The line it belongs to |
 | `order` | Where it sits on that line. Lower is earlier |
 
@@ -1805,6 +1829,7 @@ uses GitHub already knows; Material Design and Devicon for the rest.
 | `nf-md-timer_sand_full` / `_half` / `_empty` and `nf-md-snowflake` | `U+F078C` / `U+F051F` / `U+F06AD` and `U+F0717` | the prompt cache: warm with most, half and the last third of its life left, and cold |
 | `nf-md-new_box` / `nf-md-download` / `nf-md-arrow_up_bold` | `U+F0394` / `U+F01DA` / `U+F0737` | an update waiting, an update blocked, and one applied |
 | `nf-custom-vim` | `U+E62B` | the vim mode, while vim mode is on |
+| `nf-md-tag` | `U+F04F9` | the session's name, with `CLAUDE_STATUSLINE_SESSION_NAME=on` |
 | `nf-md-lightning_bolt` | `U+F140B` | fast mode, while it is on |
 
 The 7-day calendar is a blank grid, and deliberately not the 📆 emoji. Every

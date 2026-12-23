@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { test } from "../test-harness.js";
-import { buildReport, formatReport } from "../../src/doctor.js";
+import { buildReport, formatReport, offReason } from "../../src/doctor.js";
+import { segment } from "../../src/segments.js";
 import { emptySources, gitSources, fullPayload } from "./fixtures/sources.js";
 
 const CLI = fileURLToPath(new URL("../../bin/cli.js", import.meta.url));
@@ -94,6 +95,88 @@ await test("a cached segment reports the cached reading and a live probe separat
 
   const context = report.segments.find((s) => s.key === "context");
   assert.equal("live" in context, false, "a payload segment has nothing to probe");
+});
+
+// specs/083-statusline-info -----------------------------------------------------
+
+const rowOf = (over, key, { sources = {}, env = {} } = {}) => {
+  const saved = Object.fromEntries(Object.keys(env).map((k) => [k, process.env[k]]));
+  Object.assign(process.env, env);
+  try {
+    const report = buildReport({ ...payload, ...over }, { now: NOW, live: false, probe: { ...probe, ...sources } });
+    return { row: report.segments.find((s) => s.key === key), report };
+  } finally {
+    for (const [k, v] of Object.entries(saved)) v === undefined ? delete process.env[k] : (process.env[k] = v);
+  }
+};
+const NAME = "Quiet harbour notes";
+const cacheBlock = (over = {}) => ({ prompt_cache: { caching_observed: true, warm: true, ttl: "1h", expires_at: null, hit_ratio: 0.82, ...over } });
+const CREDITS = { getUsageCredits: () => ({ enabled: true, pct: 40, daily: null, weekly: null, reached: false, fetchedAt: NOW }) };
+
+await test("the background jobs' source is named, and so is what only takes spare columns", () => {
+  const { row, report } = rowOf({}, "activity");
+  assert.match(row.note, /agents and shells .*transcript/);
+  assert.match(row.note, /spare columns/);
+  assert.match(formatReport(report), /^activity: .*transcript/m);
+  assert.equal(report.segments.find((s) => s.key === "model").note, undefined);
+});
+
+await test("the session name says it is off by default and which setting turns it on, without printing the name", () => {
+  const { row, report } = rowOf({ session_name: NAME }, "sessionName");
+  assert.equal(row.rendered, false);
+  assert.match(row.reason, /off by default/);
+  assert.match(row.reason, /CLAUDE_STATUSLINE_SESSION_NAME=on/);
+  assert.ok(!JSON.stringify(report).includes(NAME), "a name that is switched off is not in the report either");
+});
+
+await test("the session name says so when it is on and the payload has none, or something else switched it off", () => {
+  const on = { CLAUDE_STATUSLINE_SESSION_NAME: "on" };
+  assert.match(rowOf({}, "sessionName", { env: on }).row.reason, /no name in the payload/);
+  const shown = rowOf({ session_name: NAME }, "sessionName", { env: on }).row;
+  assert.equal(shown.value, NAME);
+  assert.match(shown.note, /session_name/);
+  const omitted = rowOf({ session_name: NAME }, "sessionName", { env: { ...on, CLAUDE_STATUSLINE_OMIT: "sessionName" } });
+  assert.equal(omitted.row.reason, "switched off by the arrangement");
+  assert.ok(!JSON.stringify(omitted.report).includes(NAME));
+});
+
+await test("the cache ratio names its source, and each reason it can be missing", () => {
+  const drawn = rowOf(cacheBlock(), "cacheHit").row;
+  assert.match(drawn.value, /82%/);
+  assert.match(drawn.note, /prompt_cache\.hit_ratio/);
+  assert.match(drawn.note, /spare columns/);
+  assert.match(rowOf(cacheBlock({ hit_ratio: null }), "cacheHit").row.reason, /no prompt_cache\.hit_ratio/);
+  assert.match(rowOf({}, "cacheHit").row.reason, /no prompt_cache\.hit_ratio/);
+  assert.match(rowOf(cacheBlock({ caching_observed: false }), "cacheHit").row.reason, /caching has not been observed/);
+  assert.match(rowOf({ ...cacheBlock(), codex: { plan_type: "pro" } }, "cacheHit").row.reason, /Claude Code only/);
+  const credits = rowOf(cacheBlock(), "cacheHit", { sources: CREDITS }).row;
+  assert.match(credits.value, /82%/);
+  assert.doesNotMatch(credits.note, /spare columns/);
+  assert.match(rowOf(cacheBlock(), "promptCache", { sources: CREDITS }).row.note, /spare columns/);
+});
+
+await test("the doctor asks the registry which accounts only offer the ratio spare columns", () => {
+  const rule = segment("cacheHit").spare;
+  const { when } = rule;
+  const unseen = cacheBlock({ caching_observed: false });
+  try {
+    rule.when = "withCredits";
+    assert.match(rowOf(unseen, "cacheHit").row.value, /82%/, "without credits the ratio is in the base fit, so nothing bars it");
+    assert.match(rowOf(unseen, "cacheHit", { sources: CREDITS }).row.reason, /caching has not been observed/);
+  } finally {
+    rule.when = when;
+  }
+});
+
+await test("a segment that is off by default names its own setting, or none when it has none", () => {
+  const row = (over) => ({ key: "x", on: false, ...over });
+  assert.match(offReason(row({ setting: "SOME_SETTING=1" }), null), /^off by default; SOME_SETTING=1 draws it/);
+  const without = offReason(row(), null);
+  assert.match(without, /^off by default; .*arrangement/);
+  assert.doesNotMatch(without, /CLAUDE_STATUSLINE|undefined/);
+  assert.equal(offReason(row(), { segments: { x: { on: false } } }), "switched off by the arrangement");
+  assert.equal(offReason({ key: "x" }, null), "switched off by the arrangement");
+  assert.equal(segment("sessionName").setting, "CLAUDE_STATUSLINE_SESSION_NAME=on");
 });
 
 await test("the report states the redraw cost and each rendered row's width", () => {

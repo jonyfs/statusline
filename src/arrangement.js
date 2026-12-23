@@ -35,10 +35,11 @@ const isPlainObject = (v) => typeof v === "object" && v !== null && !Array.isArr
 
 /**
  * The registry rows, untouched, as placements. What no arrangement, an empty
- * arrangement and a rejected arrangement all resolve to.
+ * arrangement and a rejected arrangement all resolve to. A row can declare
+ * itself off (`on: false`), and stays off until something turns it on.
  */
 function defaults(registry) {
-  return registry.map((row, index) => ({ ...row, on: true, index }));
+  return registry.map((row, index) => ({ ...row, on: row.on !== false, index }));
 }
 
 /** Placement order: the arranged order, then the registry's, then the key. */

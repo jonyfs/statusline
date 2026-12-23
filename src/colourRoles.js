@@ -51,6 +51,7 @@ export const SEGMENT_COLOURS = {
   todo: { fill: ["cold"] },
   activity: { fill: ["neutral", "attention"], icon: ["healthy"] },
   vim: { fill: ["neutral"] },
+  sessionName: { fill: ["neutral"] },
   model: { fill: ["identity"] },
   // Effort is the model's own property: it takes the model's colour, so the two
   // read as one block (specs/044-chip-copy).
