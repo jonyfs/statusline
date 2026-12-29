@@ -1,6 +1,6 @@
 /**
  * The bar inside a program that stays open: oh-my-pi (src/omp/extension.js)
- * and OpenCode (src/opencode/tui.tsx).
+ * and OpenCode (src/opencode/plugin.js).
  *
  * Both take a snapshot of their own state and run this clone's renderer on it
  * in a child process, because the renderer calls git and gh with blocking

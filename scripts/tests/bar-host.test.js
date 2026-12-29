@@ -1,47 +1,14 @@
 import assert from "node:assert/strict";
-import { EventEmitter } from "node:events";
 import { mkdtempSync, writeFileSync, chmodSync } from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { test } from "../test-harness.js";
+import { sleep, until, fakeSpawn } from "./fixtures/fakeSpawn.js";
 import { createBarHost, nodeBinary } from "../../src/barHost.js";
 import { statuslineExtension } from "../../src/omp/extension.js";
 
 // specs/084-omp. The widget's life inside a host that stays open: one render at
 // a time, a deadline, and nothing from one session drawn in the next.
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const until = async (what, fn) => {
-  for (let i = 0; i < 400; i++) {
-    if (fn()) return;
-    await sleep(5);
-  }
-  assert.fail(`never happened: ${what}`);
-};
-
-/** A renderer that answers when the test says so. */
-function fakeSpawn() {
-  const children = [];
-  const spawnChild = (command, args, options) => {
-    const child = new EventEmitter();
-    child.command = command;
-    child.args = args;
-    child.options = options;
-    child.killed = false;
-    child.stdout = new EventEmitter();
-    child.stdout.setEncoding = () => {};
-    child.stdin = new EventEmitter();
-    child.stdin.end = (text) => (child.payload = JSON.parse(text));
-    child.kill = () => (child.killed = true);
-    child.answer = (text, code = 0) => {
-      child.stdout.emit("data", text);
-      child.emit("close", code);
-    };
-    children.push(child);
-    return child;
-  };
-  return { children, spawnChild };
-}
 
 const FAST = { debounceMs: 5, deadlineMs: 60, clockMs: 60_000, node: "/bin/node" };
 

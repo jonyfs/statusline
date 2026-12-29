@@ -479,9 +479,13 @@ goes there:
 node ~/.claude/statusline-plugin/bin/cli.js install --harness omp
 ```
 
-That adds one entry to the `extensions` list in omp's `config.yml` (in
-`$PI_CODING_AGENT_DIR`, `~/.omp/agent` by default), pointing at
-`src/omp/extension.js` in this clone. It creates the file when there is none,
+That adds one entry to the `extensions` list in omp's `config.yml`, or in
+`config.yaml` when that is the one you have, pointing at
+`src/omp/extension.js` in this clone. The file is in `~/.omp/agent`, and
+install follows `PI_CODING_AGENT_DIR`, `PI_CONFIG_DIR`, `OMP_PROFILE` and
+`PI_PROFILE` the way omp does. Each omp profile has its own list, so for one
+you name run the install with `OMP_PROFILE=<name>` in front. It creates
+`config.yml` when there is neither,
 backs it up when there is one, and keeps every other key. Restart omp to see
 the bar. `uninstall --harness omp` removes the entry, and when nothing else
 in the file changed since install, it puts back the exact file you had.
@@ -499,9 +503,9 @@ holds no text from your configuration.
 
 The extension reads what omp already knows about the session: the model and
 its context window, the thinking level, the context share omp reports, the
-session cost, whether it is working and when the session started. omp reports
-no usage windows, so the 5-hour and 7-day chips are absent. It does not read
-omp's todo list or skills. The bar is drawn by the same renderer as in
+session cost, whether it is working and how long the session has been open
+in this window. omp reports no usage windows, so the 5-hour and 7-day chips
+are absent. It does not read omp's todo list or skills. The bar is drawn by the same renderer as in
 Claude Code, run by `node` in a separate process, and redraws after omp's own
 events, when the window is resized and every ten seconds. In print and RPC
 modes, where omp has no screen, the extension does nothing. If a redraw fails or takes more than four

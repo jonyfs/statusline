@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, chmodSync, statSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, chmodSync, statSync, rmSync } from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { test, stripAnsi } from "../test-harness.js";
 import { opencodePayload, opencodeActivity, opencodeSnapshotV2, opencodeSessionV2 } from "../../src/opencodePayload.js";
 import { parseAnsi } from "../../src/opencode/ansi.js";
+import { createPlugin } from "../../src/opencode/plugin.js";
+import { sleep, until, fakeSpawn } from "./fixtures/fakeSpawn.js";
+import { makeHome, withHome } from "./fixtures/home.js";
 import { detectHarness } from "../../src/harness.js";
 import { renderPayload } from "../../src/render.js";
 import { installHarness, uninstallHarness, harnessStatus } from "../../src/install.js";
@@ -229,9 +232,16 @@ await test("install keeps every other entry, and uninstall restores the same byt
   assert.equal(readFileSync(h.file, "utf8"), original);
 });
 
+/** The entry of a clone at a release up to 1.70, which had no manifest beside the .tsx file. */
+function oldCloneEntry() {
+  const clone = mkdtempSync(path.join(os.tmpdir(), "statusline-old-"));
+  writeFileSync(path.join(clone, "package.json"), '{"name": "@jonfys/statusline"}');
+  return path.join(clone, "src", "opencode", "tui.tsx");
+}
+
 await test("an entry from another clone is replaced, and one edited after install is removed alone", () => {
   const h = ocHome();
-  writeFileSync(h.file, JSON.stringify({ plugin: ["/old/clone/statusline-plugin/src/opencode/tui.tsx", "other"] }));
+  writeFileSync(h.file, JSON.stringify({ plugin: [oldCloneEntry(), "other"] }));
   assert.equal(installHarness("opencode", { env: h.env }).entry, "updated");
   assert.deepEqual(JSON.parse(readFileSync(h.file, "utf8")).plugin, ["other", OPENCODE_PLUGIN_PATH]);
   const cfg = JSON.parse(readFileSync(h.file, "utf8"));
@@ -269,7 +279,7 @@ await test("edits made between two installs survive the uninstall, and the file 
   if (process.platform !== "win32") chmodSync(h.file, 0o600);
   installHarness("opencode", { env: h.env });
   const cfg = JSON.parse(readFileSync(h.file, "utf8"));
-  writeFileSync(h.file, JSON.stringify({ ...cfg, plugin: ["/old/clone/src/opencode/tui.tsx"], added: "later" }));
+  writeFileSync(h.file, JSON.stringify({ ...cfg, plugin: [oldCloneEntry()], added: "later" }));
   assert.equal(installHarness("opencode", { env: h.env }).entry, "updated");
   uninstallHarness("opencode", { env: h.env });
   assert.deepEqual(JSON.parse(readFileSync(h.file, "utf8")), { theme: "dark", added: "later", plugin: [] });
@@ -421,4 +431,137 @@ await test("doctor says when OpenCode's entry is out of date", () => {
   const h = { harness: "opencode", home: "/c", configured: true };
   assert.doesNotMatch(harnessLine({ ...h, current: true }), /out of date/);
   assert.match(harnessLine({ ...h, current: false }), /entry is out of date.*install --harness opencode/);
+});
+await test("a string that holds comment marks is not a comment, and real comments still go", () => {
+  const h = ocHome();
+  const cli = path.join(h.dir, "cli.json");
+  const options = { include: "src/**/x/*.ts", url: "https://x.dev/a", odd: 'a \\" // b' };
+  writeFileSync(cli, JSON.stringify({ plugins: [{ package: "x", options }] }));
+  assert.deepEqual(installHarness("opencode", { env: h.env }).notes, []);
+  assert.deepEqual(JSON.parse(readFileSync(cli, "utf8")).plugins[0].options, options);
+  writeFileSync(cli, `{\n  // one\n  "plugins": [ /* two */ {"package": "x", "options": ${JSON.stringify(options)}}] // three\n}\n`);
+  assert.equal(installHarness("opencode", { env: h.env }).notes.length, 1);
+  assert.deepEqual(JSON.parse(readFileSync(cli, "utf8")).plugins[0].options, options);
+});
+
+await test("another plugin whose path ends the same way stays, and install names it", () => {
+  const h = ocHome();
+  const other = "/x/src/opencode/tui.tsx";
+  writeFileSync(h.file, JSON.stringify({ plugin: [other] }));
+  const r = installHarness("opencode", { env: h.env });
+  assert.deepEqual(JSON.parse(readFileSync(h.file, "utf8")).plugin, [other, OPENCODE_PLUGIN_PATH]);
+  assert.ok(r.notes.some((n) => n.includes(other)));
+  writeFileSync(h.file, JSON.stringify({ plugin: [other, OPENCODE_PLUGIN_PATH], edited: true }));
+  uninstallHarness("opencode", { env: h.env });
+  assert.deepEqual(JSON.parse(readFileSync(h.file, "utf8")).plugin, [other]);
+});
+
+await test("the entry a 1.70 install recorded is ours even when its clone is gone", async () => {
+  await withHome(makeHome(), () => {
+    const h = ocHome();
+    const old = "/gone/src/opencode/tui.tsx";
+    const original = '{"theme": "nord"}';
+    const written = JSON.stringify({ theme: "nord", plugin: [old] }, null, 2) + "\n";
+    writeFileSync(h.file, written);
+    const record = path.join(os.homedir(), ".claude", "statusline", "opencode-config.json");
+    mkdirSync(path.dirname(record), { recursive: true });
+    writeFileSync(record, JSON.stringify({ file: h.file, created: false, original, written }));
+    const r = installHarness("opencode", { env: h.env });
+    assert.equal(r.entry, "updated");
+    assert.deepEqual(JSON.parse(readFileSync(h.file, "utf8")).plugin, [OPENCODE_PLUGIN_PATH]);
+    uninstallHarness("opencode", { env: h.env });
+    assert.equal(readFileSync(h.file, "utf8"), original);
+  });
+});
+
+await test("a config deleted between two installs can still be uninstalled", () => {
+  const h = ocHome();
+  writeFileSync(h.file, JSON.stringify({ plugin: [path.join(OPENCODE_PLUGIN_PATH, "tui.tsx")] }));
+  installHarness("opencode", { env: h.env });
+  rmSync(h.file);
+  installHarness("opencode", { env: h.env });
+  const r = uninstallHarness("opencode", { env: h.env });
+  assert.equal(r.changed, true, r.reason);
+  assert.equal(existsSync(h.file), false, "install created it the second time");
+});
+
+await test("a config that does not parse is refused without printing what it holds", () => {
+  const h = ocHome();
+  const cli = path.join(h.dir, "cli.json");
+  writeFileSync(cli, `{"apiKey": 'sk-FAKE1'}`);
+  const r = installHarness("opencode", { env: h.env });
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /cli\.json.*not valid JSON/);
+  assert.doesNotMatch(r.reason + uninstallHarness("opencode", { env: h.env }).reason, /apiKey|sk-/);
+});
+
+// The plugin inside each version. tui.tsx adds only the view, which needs
+// OpenCode's own JSX runtime.
+
+const pluginOn = () => {
+  const fake = fakeSpawn();
+  const shown = [];
+  const view = () => "view";
+  const plugin = createPlugin(() => ({ set: (rows) => shown.push(rows), view }), { spawnChild: fake.spawnChild, debounceMs: 1, watchMs: 5, node: "/bin/node" });
+  return { ...fake, shown, view, plugin };
+};
+const textOf = (rows) => rows?.map((line) => line.map((run) => run.text).join("")).join("\n");
+
+await test("OpenCode 2: setup draws in the app slot, follows its events and session, and cleans up", async () => {
+  const p = pluginOn();
+  const off = [];
+  let listener, slot;
+  const ctx = v2Context({ messages: [answered({})] });
+  ctx.ui.slot = (s) => ((slot = s), () => off.push("slot"));
+  ctx.data.listen = (fn) => ((listener = fn), () => off.push("events"));
+  const cleanup = p.plugin.setup(ctx);
+  try {
+    assert.deepEqual([slot.append, slot.render], ["app", p.view]);
+    await until("first render", () => p.children.length === 1);
+    assert.equal(p.children[0].payload.session_id, "opencode-ses_abc");
+    p.children[0].answer("one\n");
+    assert.equal(textOf(p.shown.at(-1)), "one");
+    listener({ details: { type: "session.message.delta" } });
+    await sleep(30);
+    assert.equal(p.children.length, 1, "a piece of an answer is no reason to draw");
+    listener({ details: { type: "session.idle" } });
+    await until("render after an event", () => p.children.length === 2);
+    p.children[1].answer("two\n");
+    ctx.ui.router.current = () => ({ type: "home" });
+    await until("the old session's bar is gone", () => p.shown.at(-1).length === 0);
+    await until("render of the home screen", () => p.children.length === 3);
+  } finally {
+    cleanup();
+  }
+  assert.equal(p.children[2].killed, true);
+  assert.deepEqual(off.sort(), ["events", "slot"]);
+  listener({ details: { type: "session.idle" } });
+  await sleep(30);
+  assert.equal(p.children.length, 3);
+});
+
+await test("OpenCode 1: tui draws in app_bottom, follows its events and stops on dispose", async () => {
+  const p = pluginOn();
+  const on = {};
+  let dispose, slots;
+  await p.plugin.tui({
+    app: { version: "1.18.35" },
+    route: { current: { name: "home" } },
+    state: { path: { directory: "/", worktree: "/" }, provider: PROVIDERS },
+    renderer: { width: 100 },
+    event: { on: (type, fn) => (on[type] = fn) },
+    lifecycle: { onDispose: (fn) => (dispose = fn) },
+    slots: { register: (r) => (slots = r.slots) },
+  }, {});
+  try {
+    assert.equal(slots.app_bottom, p.view);
+    await until("first render", () => p.children.length === 1);
+    assert.equal(p.children[0].options.env.COLUMNS, "98");
+    p.children[0].answer("one\n");
+    on["message.updated"]();
+    await until("render after an event", () => p.children.length === 2);
+  } finally {
+    dispose();
+  }
+  assert.equal(p.children[1].killed, true);
 });

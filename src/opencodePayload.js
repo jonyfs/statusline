@@ -2,7 +2,7 @@
  * An OpenCode session, read as the payload Claude Code would have sent
  * (specs/038-opencode).
  *
- * OpenCode runs no status line command. Its TUI plugin (src/opencode/tui.tsx)
+ * OpenCode runs no status line command. Its TUI plugin (src/opencode/plugin.js)
  * takes a snapshot of OpenCode's own synced state and hands it here:
  *
  *   directory, worktree, branch   api.state.path, api.state.vcs

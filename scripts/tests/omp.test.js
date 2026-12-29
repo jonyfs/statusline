@@ -8,7 +8,7 @@ import { ompPayload } from "../../src/ompPayload.js";
 import { detectHarness } from "../../src/harness.js";
 import { renderPayload } from "../../src/render.js";
 import { installHarness, uninstallHarness, harnessStatus } from "../../src/install.js";
-import { OMP_EXTENSION_PATH, isOurEntry, withEntry, withoutEntry, scanExtensions } from "../../src/ompConfig.js";
+import { OMP_EXTENSION_PATH, ompAgentDir, isOurEntry, withEntry, withoutEntry, scanExtensions } from "../../src/ompConfig.js";
 import { harnessLine } from "../../src/doctor.js";
 import { makeHome, withHome } from "./fixtures/home.js";
 
@@ -284,4 +284,47 @@ await test("install refuses when omp has never run here", () => {
   const r = installHarness("omp", { env: { PI_CODING_AGENT_DIR: path.join(os.tmpdir(), "statusline-084-missing") } });
   assert.equal(r.ok, false);
   assert.match(r.reason, /Run omp once/);
+});
+
+// omp's own rules for its folder and file, read from 19.8.16 with `omp config path`.
+
+await test("a config.yaml is edited where it is, since a new config.yml would hide its settings", () => {
+  const h = ompHome();
+  const yaml = path.join(h.dir, "config.yaml");
+  const original = "modelRoles:\n  default: yaml-model\n";
+  writeFileSync(yaml, original);
+  const r = installHarness("omp", { env: h.env });
+  assert.equal(r.file, yaml);
+  assert.equal(existsSync(h.file), false);
+  assert.ok(readFileSync(yaml, "utf8").startsWith(original));
+  const status = harnessStatus({ env: { ...h.env, CODEX_HOME: "/nonexistent", COPILOT_HOME: "/nonexistent" } }).find((x) => x.harness === "omp");
+  assert.deepEqual([status.file, status.configured], [yaml, true]);
+  uninstallHarness("omp", { env: h.env });
+  assert.equal(readFileSync(yaml, "utf8"), original);
+  writeFileSync(h.file, "a: 1\n");
+  assert.equal(installHarness("omp", { env: h.env }).file, h.file, "with both, omp reads config.yml");
+});
+
+await test("the agent folder follows omp's profile and folder variables", async () => {
+  const home = makeHome();
+  await withHome(home, () => {
+    const base = path.join(os.homedir(), ".omp");
+    const work = path.join(base, "profiles", "work", "agent");
+    assert.equal(ompAgentDir({}), path.join(base, "agent"));
+    assert.equal(ompAgentDir({ PI_CODING_AGENT_DIR: "/alt" }), "/alt");
+    assert.equal(ompAgentDir({ OMP_PROFILE: "work", PI_CODING_AGENT_DIR: "/alt" }), work);
+    assert.equal(ompAgentDir({ PI_PROFILE: "work" }), work);
+    assert.equal(ompAgentDir({ OMP_PROFILE: "", PI_PROFILE: "work" }), path.join(base, "agent"));
+    assert.equal(ompAgentDir({ OMP_PROFILE: "default", PI_CODING_AGENT_DIR: "/alt" }), "/alt");
+    assert.equal(ompAgentDir({ PI_CONFIG_DIR: ".foo", OMP_PROFILE: "work" }), path.join(os.homedir(), ".foo", "profiles", "work", "agent"));
+    mkdirSync(path.join(base, "agent"), { recursive: true });
+    mkdirSync(work, { recursive: true });
+    assert.equal(installHarness("omp", { env: { OMP_PROFILE: "work" } }).file, path.join(work, "config.yml"));
+    assert.equal(existsSync(path.join(base, "agent", "config.yml")), false);
+    const bad = installHarness("omp", { env: { OMP_PROFILE: "../x" } });
+    assert.equal(bad.ok, false);
+    assert.match(bad.reason, /profile/);
+    assert.equal(uninstallHarness("omp", { env: { OMP_PROFILE: "../x" } }).changed, false);
+    assert.doesNotThrow(() => harnessStatus({ env: { OMP_PROFILE: "../x", CODEX_HOME: "/nonexistent", COPILOT_HOME: "/nonexistent" } }));
+  });
 });

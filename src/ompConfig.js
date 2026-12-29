@@ -1,8 +1,8 @@
 /**
  * oh-my-pi's `config.yml`, as install and uninstall edit it (specs/084-omp).
  *
- * omp loads the extensions listed under `extensions:` in `config.yml` of its
- * agent directory, `$PI_CODING_AGENT_DIR` or `~/.omp/agent`. This plugin's
+ * omp loads the extensions listed under `extensions:` in `config.yml`, or
+ * `config.yaml` when only that exists, of its agent directory. This plugin's
  * entry is the absolute path of `src/omp/extension.js` in this clone.
  *
  * The file is YAML and this module has no YAML parser, so it edits text and
@@ -24,8 +24,35 @@ import { writeAtomic, writePrivate } from "./atomicWrite.js";
 
 export const OMP_EXTENSION_PATH = fileURLToPath(new URL("./omp/extension.js", import.meta.url));
 
-export const ompAgentDir = (env = process.env) => env.PI_CODING_AGENT_DIR || path.join(os.homedir(), ".omp", "agent");
-export const ompConfigFile = (env = process.env) => path.join(ompAgentDir(env), "config.yml");
+/**
+ * omp's agent directory by omp's own rules (packages/utils/src/dirs.ts, 19.8):
+ * a named profile has its own and wins over `$PI_CODING_AGENT_DIR`; a set
+ * `OMP_PROFILE`, even empty, wins over `PI_PROFILE`. Throws on a name omp
+ * refuses.
+ */
+export function ompAgentDir(env = process.env) {
+  const base = path.join(os.homedir(), env.PI_CONFIG_DIR || ".omp");
+  const profile = (env.OMP_PROFILE ?? env.PI_PROFILE ?? "").trim();
+  if (!profile || profile === "default") return env.PI_CODING_AGENT_DIR || path.join(base, "agent");
+  if (!/^[a-z0-9][a-z0-9._-]{0,63}$/.test(profile) || profile.endsWith(".")) throw new Error(`"${profile}" is not a profile name omp accepts.`);
+  return path.join(base, "profiles", profile, "agent");
+}
+
+/** The file omp reads: `config.yml`, or `config.yaml` when only that one exists. */
+export function ompConfigFile(env = process.env) {
+  const [yml, yaml] = ["config.yml", "config.yaml"].map((name) => path.join(ompAgentDir(env), name));
+  return !existsSync(yml) && existsSync(yaml) ? yaml : yml;
+}
+
+/** The agent directory, or why there is none to edit. */
+function findDir(env) {
+  try {
+    const dir = ompAgentDir(env);
+    return existsSync(dir) ? { dir } : { reason: `omp is not set up here: ${dir} does not exist. Run omp once, then install again.` };
+  } catch (err) {
+    return { reason: err.message };
+  }
+}
 
 const recordFile = (home = os.homedir()) => path.join(home, ".claude", "statusline", "omp-config.json");
 const digest = (text) => createHash("sha256").update(text).digest("hex");
@@ -190,8 +217,8 @@ const registeredIn = (record) => (typeof record?.extension === "string" ? record
 
 /** Adds this plugin to omp. `backup(file)` saves a copy before any write and returns where. */
 export function installOmp({ env = process.env, backup }) {
-  const dir = ompAgentDir(env);
-  if (!existsSync(dir)) return { ok: false, reason: `omp is not set up here: ${dir} does not exist. Run omp once, then install again.` };
+  const { reason } = findDir(env);
+  if (reason) return { ok: false, reason };
   const file = ompConfigFile(env);
   const raw = existsSync(file) ? readFileSync(file, "utf8") : null;
   const scan = scanExtensions(raw ?? "");
@@ -235,8 +262,10 @@ function originalOf(record) {
   }
 }
 
-/** Removes this plugin's entry from omp's `config.yml`, and nothing else. */
+/** Removes this plugin's entry from omp's config, and nothing else. */
 export function uninstallOmp({ env = process.env, backup }) {
+  const { reason } = findDir(env);
+  if (reason) return { changed: false, reason };
   const file = ompConfigFile(env);
   if (!existsSync(file)) return { changed: false, reason: `${file} does not exist.` };
   const raw = readFileSync(file, "utf8");
@@ -247,7 +276,7 @@ export function uninstallOmp({ env = process.env, backup }) {
     return { changed: false, reason: `${file} is written in a way uninstall does not edit. Remove ${OMP_EXTENSION_PATH} from it by hand.` };
   }
   if (scan.kind !== "block" || !scan.entries.some((e) => isOurEntry(e.value, registered))) {
-    return { changed: false, reason: "omp's config.yml has no entry for this plugin." };
+    return { changed: false, reason: `omp's ${path.basename(file)} has no entry for this plugin.` };
   }
   backup(file);
   const untouched = record?.written === digest(raw);
@@ -259,8 +288,8 @@ export function uninstallOmp({ env = process.env, backup }) {
 
 /** omp on this machine, and whether this plugin is in its `config.yml`. */
 export function ompStatus({ env = process.env } = {}) {
-  const dir = ompAgentDir(env);
-  if (!existsSync(dir)) return null;
+  const { dir } = findDir(env);
+  if (!dir) return null;
   const file = ompConfigFile(env);
   let configured = false;
   let current = false;

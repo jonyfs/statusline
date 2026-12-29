@@ -11,7 +11,8 @@
  * An entry is a path, `[path, options]` (1.x) or `{package, options}` (2.x).
  * This plugin's is the folder `src/opencode` in this clone: its package.json
  * names the TUI entry, which both versions follow. 2.x skips an entry that
- * names the .tsx file itself, which is what releases up to 1.70 wrote.
+ * names the .tsx file itself, which is what releases up to 1.70 wrote. A path
+ * that only ends the same way may be somebody else's plugin, and stays.
  *
  * Install edits each of the two files that exists, and creates `tui.json` when
  * neither does. It keeps every other key and entry, and records what was in a
@@ -71,15 +72,41 @@ function saveRecords(files) {
   writePrivate(file, JSON.stringify({ files }, null, 2) + "\n");
 }
 
-/** The config object and whether comments were dropped. Throws on a file that is not a JSON object. */
+/** Every path install put in a file, by its records. The first format has no `plugin`, only the text it wrote. */
+function registeredPaths(records) {
+  return Object.values(records).flatMap((r) => {
+    if (typeof r?.plugin === "string") return [r.plugin];
+    try {
+      const { plugin } = JSON.parse(r.written);
+      return plugin.map(specOf).filter((spec) => LOOKS_LIKE_OURS.test(spec));
+    } catch {
+      return [];
+    }
+  });
+}
+
+/** JSON with its comments taken out. A string is matched first, so what looks like a comment inside one stays. */
+const withoutComments = (raw) => raw.replace(/"(?:[^"\\\n]|\\.)*"|\/\*[\s\S]*?\*\/|\/\/.*$/gm, (m) => (m[0] === '"' ? m : ""));
+
+/**
+ * The config object and whether comments were dropped. Throws on a file that
+ * is not a JSON object, without the parser's message, which quotes the file.
+ */
 export function readTuiConfig(file) {
   if (!existsSync(file)) return { config: null, raw: null, hadComments: false };
   const raw = readFileSync(file, "utf8");
-  const stripped = raw.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
-  const config = JSON.parse(stripped.trim() || "{}");
-  if (config === null || typeof config !== "object" || Array.isArray(config)) throw new Error(`${file} is not a config object.`);
+  const stripped = withoutComments(raw);
+  let config;
+  try {
+    config = JSON.parse(stripped.trim() || "{}");
+  } catch {
+    throw new Error("it is not valid JSON.");
+  }
+  if (config === null || typeof config !== "object" || Array.isArray(config)) throw new Error("it is not a config object.");
   return { config, raw, hadComments: stripped !== raw };
 }
+
+const LOOKS_LIKE_OURS = /[\\/]src[\\/]opencode[\\/]tui\.tsx$/;
 
 const specOf = (entry) => (Array.isArray(entry) ? entry[0] : entry !== null && typeof entry === "object" ? entry.package : entry);
 
@@ -92,18 +119,22 @@ function pointedHere(entry) {
 
 const isCurrent = (entry) => specOf(entry) === OPENCODE_PLUGIN_PATH;
 
-/** The plugin folder of some clone: `src/opencode` whose manifest has this plugin's name. */
-function isPluginFolder(dir) {
-  if (!/[\\/]src[\\/]opencode[\\/]?$/.test(dir)) return false;
+const manifestName = (dir) => {
   try {
-    return JSON.parse(readFileSync(path.join(dir, "package.json"), "utf8")).name === "statusline-opencode";
+    return JSON.parse(readFileSync(path.join(dir, "package.json"), "utf8")).name;
   } catch {
-    return false;
+    return null;
   }
+};
+
+/** The plugin of some clone, by its name in a package.json: the folder, or the .tsx file of a clone up to 1.70. */
+function isPluginOfAClone(p) {
+  if (LOOKS_LIKE_OURS.test(p)) return manifestName(path.resolve(path.dirname(p), "..", "..")) === "@jonfys/statusline";
+  return /[\\/]src[\\/]opencode[\\/]?$/.test(p) && manifestName(p) === "statusline-opencode";
 }
 
-/** An entry that points at this plugin, in this clone or another. */
-export function isOurEntry(entry) {
+/** An entry that points at this plugin: this clone's, another clone's, or one an install recorded. */
+export function isOurEntry(entry, registered = []) {
   const spec = specOf(entry);
   if (typeof spec !== "string") return false;
   let p = spec;
@@ -112,7 +143,7 @@ export function isOurEntry(entry) {
   } catch {
     return false;
   }
-  return p === OPENCODE_PLUGIN_PATH || /[\\/]src[\\/]opencode[\\/]tui\.tsx$/.test(p) || isPluginFolder(p);
+  return p === OPENCODE_PLUGIN_PATH || registered.includes(p) || isPluginOfAClone(p);
 }
 
 /**
@@ -156,12 +187,18 @@ export function installOpencode({ env = process.env, backup }) {
 function addEntry({ file, key, config: read, raw, hadComments }, backup) {
   const config = read ?? { $schema: "https://opencode.ai/tui.json" };
   const list = config[key] ?? [];
-  const ours = list.filter(isOurEntry);
-  if (ours.length === 1 && isCurrent(ours[0])) return { file, entry: "present", backupPath: null, notes: [] };
-  config[key] = [...list.filter((e) => !isOurEntry(e)), ours.length ? pointedHere(ours[0]) : OPENCODE_PLUGIN_PATH];
+  const records = loadRecords();
+  const registered = registeredPaths(records);
+  const ours = list.filter((e) => isOurEntry(e, registered));
+  const others = list.filter((e) => !isOurEntry(e, registered));
+  const notes = others
+    .map(specOf)
+    .filter((spec) => typeof spec === "string" && LOOKS_LIKE_OURS.test(spec))
+    .map((spec) => `${spec} is also in the list. If it is an old clone of this plugin, remove it by hand.`);
+  if (ours.length === 1 && isCurrent(ours[0])) return { file, entry: "present", backupPath: null, notes };
+  config[key] = [...others, ours.length ? pointedHere(ours[0]) : OPENCODE_PLUGIN_PATH];
   const backupPath = raw !== null ? backup(file) : null;
   const text = JSON.stringify(config, null, 2) + "\n";
-  const records = loadRecords();
   const previous = records[file];
   writeAtomic(file, text);
   // The first install's original is the one to restore, and a later install
@@ -170,17 +207,17 @@ function addEntry({ file, key, config: read, raw, hadComments }, backup) {
   // original would erase an edit or bring an old entry back, so uninstall
   // takes the entry out instead.
   records[file] =
-    previous && previous.written === raw
-      ? { ...previous, written: text }
+    previous && raw !== null && previous.written === raw
+      ? { ...previous, plugin: OPENCODE_PLUGIN_PATH, written: text }
       : ours.length
-        ? { file, created: false, original: null, written: null }
-        : { file, created: raw === null, original: raw, written: text };
+        ? { file, plugin: OPENCODE_PLUGIN_PATH, created: false, original: null, written: null }
+        : { file, plugin: OPENCODE_PLUGIN_PATH, created: raw === null, original: raw, written: text };
   saveRecords(records);
   return {
     file,
     entry: ours.length ? "updated" : "added",
     backupPath,
-    notes: hadComments ? [`${file} had comments; they are in the backup and not in the rewritten file.`] : [],
+    notes: hadComments ? [...notes, `${file} had comments; they are in the backup and not in the rewritten file.`] : notes,
   };
 }
 
@@ -207,19 +244,20 @@ export function uninstallOpencode({ env = process.env, backup }) {
 function removeEntry(file, key, backup) {
   const { config, raw } = readTuiConfig(file);
   const list = Array.isArray(config[key]) ? config[key] : [];
-  if (!list.some(isOurEntry)) return null;
-  backup(file);
   const records = loadRecords();
+  const registered = registeredPaths(records);
+  if (!list.some((e) => isOurEntry(e, registered))) return null;
+  backup(file);
   const record = records[file];
   let removedFile = false;
   // Nothing changed since install: the file goes back to the bytes it had,
   // or away if install created it.
-  if (record && record.written === raw) {
+  if (record && record.written === raw && (record.created || typeof record.original === "string")) {
     if (record.created) unlinkSync(file);
     else writeAtomic(file, record.original);
     removedFile = record.created;
   } else {
-    writeAtomic(file, JSON.stringify({ ...config, [key]: list.filter((e) => !isOurEntry(e)) }, null, 2) + "\n");
+    writeAtomic(file, JSON.stringify({ ...config, [key]: list.filter((e) => !isOurEntry(e, registered)) }, null, 2) + "\n");
   }
   delete records[file];
   saveRecords(records);
@@ -236,7 +274,8 @@ export function opencodeStatus({ env = process.env } = {}) {
   try {
     const list = readTuiConfig(file).config?.[key];
     if (Array.isArray(list)) {
-      configured = list.some(isOurEntry);
+      const registered = registeredPaths(loadRecords());
+      configured = list.some((e) => isOurEntry(e, registered));
       current = list.some(isCurrent);
     }
   } catch {
