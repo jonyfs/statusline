@@ -12,10 +12,11 @@
  * bytes back as long as nothing else changed (Principle IV).
  */
 
-import { existsSync, readFileSync, writeFileSync, mkdirSync, unlinkSync, renameSync } from "node:fs";
+import { existsSync, readFileSync, unlinkSync } from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { fileURLToPath } from "node:url";
+import { writeAtomic, writePrivate } from "./atomicWrite.js";
 
 export const OPENCODE_PLUGIN_PATH = fileURLToPath(new URL("./opencode/tui.tsx", import.meta.url));
 
@@ -46,8 +47,7 @@ function saveRecord(record) {
     if (existsSync(file)) unlinkSync(file);
     return;
   }
-  mkdirSync(path.dirname(file), { recursive: true });
-  writeFileSync(file, JSON.stringify(record, null, 2) + "\n");
+  writePrivate(file, JSON.stringify(record, null, 2) + "\n");
 }
 
 /** The config object and whether comments were dropped. Throws on a file that is not a JSON object. */
@@ -68,13 +68,6 @@ export function isOurEntry(entry) {
   if (typeof spec !== "string") return false;
   const p = spec.startsWith("file://") ? fileURLToPath(spec) : spec;
   return p === OPENCODE_PLUGIN_PATH || /[\\/]src[\\/]opencode[\\/]tui\.tsx$/.test(p);
-}
-
-function writeAtomic(file, text) {
-  mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, text);
-  renameSync(tmp, file);
 }
 
 /**
@@ -106,12 +99,17 @@ export function installOpencode({ env = process.env, backup }) {
   const text = JSON.stringify(config, null, 2) + "\n";
   writeAtomic(file, text);
   const previous = loadRecord();
-  // The first install's original is the one to restore; a later install that
-  // only points the entry at another clone keeps it.
+  // The first install's original is the one to restore, and a later install
+  // that only points the entry at another clone keeps it. Once the person has
+  // edited the file in between, that original would erase the edit, so
+  // uninstall takes the entry out instead.
+  const same = previous && previous.file === file;
   const record =
-    previous && previous.file === file
+    same && previous.written === read.raw
       ? { ...previous, written: text }
-      : { file, created: read.raw === null, original: read.raw, written: text };
+      : same && ours.length
+        ? { file, created: false, original: null, written: null }
+        : { file, created: read.raw === null, original: read.raw, written: text };
   saveRecord(record);
   const notes = read.hadComments ? [`${file} had comments; they are in the backup and not in the rewritten file.`] : [];
   return { ok: true, harness: "opencode", file, backupPath, entry, plugin: OPENCODE_PLUGIN_PATH, notes };

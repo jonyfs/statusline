@@ -1,8 +1,9 @@
-import { readFileSync, writeFileSync, mkdirSync, existsSync, renameSync, unlinkSync } from "node:fs";
+import { readFileSync, mkdirSync, existsSync, unlinkSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 import os from "node:os";
 import { fileURLToPath } from "node:url";
+import { writeAtomic, writePrivate } from "./atomicWrite.js";
 import {
   applyCodexItems,
   removeCodexStatusLine,
@@ -132,10 +133,10 @@ function loadSettings() {
 }
 
 function backupSettings(settings) {
-  mkdirSync(backupDir(), { recursive: true });
+  mkdirSync(backupDir(), { recursive: true, mode: 0o700 });
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   const backupPath = path.join(backupDir(), `settings.${stamp}.json`);
-  writeFileSync(backupPath, JSON.stringify(settings, null, 2));
+  writePrivate(backupPath, JSON.stringify(settings, null, 2));
   return backupPath;
 }
 
@@ -146,20 +147,7 @@ function backupSettings(settings) {
  * file for everything else it is configured with.
  */
 function writeSettings(settings) {
-  const file = settingsPath();
-  mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
-  try {
-    writeFileSync(tmp, JSON.stringify(settings, null, 2) + "\n");
-    renameSync(tmp, file);
-  } catch (err) {
-    try {
-      unlinkSync(tmp);
-    } catch {
-      // nothing to clean up
-    }
-    throw err;
-  }
+  writeAtomic(settingsPath(), JSON.stringify(settings, null, 2) + "\n");
 }
 
 /**
@@ -518,27 +506,11 @@ const codexHome = (env) => env.CODEX_HOME || path.join(os.homedir(), ".codex");
 
 /** A copy of a file before it is changed, beside the plugin's other backups. */
 function backupFile(file, label) {
-  mkdirSync(backupDir(), { recursive: true });
+  mkdirSync(backupDir(), { recursive: true, mode: 0o700 });
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   const to = path.join(backupDir(), `${label}.${stamp}${path.extname(file)}`);
-  writeFileSync(to, readFileSync(file));
+  writePrivate(to, readFileSync(file));
   return to;
-}
-
-function writeAtomic(file, text) {
-  mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
-  try {
-    writeFileSync(tmp, text);
-    renameSync(tmp, file);
-  } catch (err) {
-    try {
-      unlinkSync(tmp);
-    } catch {
-      // nothing to clean up
-    }
-    throw err;
-  }
 }
 
 /**

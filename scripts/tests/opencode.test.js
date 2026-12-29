@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, chmodSync, statSync } from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { test, stripAnsi } from "../test-harness.js";
@@ -260,4 +260,17 @@ await test("comments are noted, and only entries for this plugin's file count as
   assert.equal(isOurEntry("./plugins/demo.tsx"), false);
   assert.equal(isOurEntry(42), false);
   assert.equal(uninstallHarness("opencode", { env: ocHome().env }).changed, false);
+});
+
+await test("edits made between two installs survive the uninstall, and the file keeps its permissions", () => {
+  const h = ocHome();
+  writeFileSync(h.file, JSON.stringify({ theme: "dark" }));
+  if (process.platform !== "win32") chmodSync(h.file, 0o600);
+  installHarness("opencode", { env: h.env });
+  const cfg = JSON.parse(readFileSync(h.file, "utf8"));
+  writeFileSync(h.file, JSON.stringify({ ...cfg, plugin: ["/old/clone/src/opencode/tui.tsx"], added: "later" }));
+  assert.equal(installHarness("opencode", { env: h.env }).entry, "updated");
+  uninstallHarness("opencode", { env: h.env });
+  assert.deepEqual(JSON.parse(readFileSync(h.file, "utf8")), { theme: "dark", added: "later", plugin: [] });
+  if (process.platform !== "win32") assert.equal(statSync(h.file).mode & 0o777, 0o600);
 });

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, statSync, chmodSync, symlinkSync, lstatSync, readdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { test, stripAnsi } from "../test-harness.js";
@@ -7,7 +8,9 @@ import { ompPayload } from "../../src/ompPayload.js";
 import { detectHarness } from "../../src/harness.js";
 import { renderPayload } from "../../src/render.js";
 import { installHarness, uninstallHarness, harnessStatus } from "../../src/install.js";
-import { OMP_EXTENSION_PATH, isOurEntry, withEntry, withoutEntry } from "../../src/ompConfig.js";
+import { OMP_EXTENSION_PATH, isOurEntry, withEntry, withoutEntry, scanExtensions } from "../../src/ompConfig.js";
+import { harnessLine } from "../../src/doctor.js";
+import { makeHome, withHome } from "./fixtures/home.js";
 
 // specs/084-omp. The snapshot has the shape the extension takes from omp
 // 19.8.9 on this machine: gpt-oss:20b through ollama, 8039 tokens of 131072.
@@ -112,17 +115,169 @@ await test("install keeps the entries already in a block list, and an empty list
   assert.equal(withoutEntry(`extensions:\n  - ${OMP_EXTENSION_PATH}\nother: 1\n`), "other: 1\n");
 });
 
-await test("an entry from another clone is replaced, and a flow list is left alone", () => {
-  const other = "/old/clone/src/omp/extension.js";
-  assert.equal(isOurEntry(other), true);
-  const h = ompHome(`extensions:\n  - ${other}\n`);
+const recordPath = () => path.join(os.homedir(), ".claude", "statusline", "omp-config.json");
+const OLD = "/old/clone/src/omp/extension.js";
+const posix = process.platform !== "win32";
+const modeOf = (file) => statSync(file).mode & 0o777;
+
+/** Makes the record say `file`'s entry was written by a clone at `extension`. */
+function registerAs(file, extension) {
+  const text = readFileSync(file, "utf8").replaceAll(OMP_EXTENSION_PATH, extension);
+  writeFileSync(file, text);
+  const record = JSON.parse(readFileSync(recordPath(), "utf8"));
+  record.installs[file].extension = extension;
+  record.installs[file].written = createHash("sha256").update(text).digest("hex");
+  writeFileSync(recordPath(), JSON.stringify(record));
+}
+
+await test("a third party's extension with the same ending is not ours: install keeps it and says so, uninstall leaves it", () => {
+  const original = `extensions:\n  - ${OLD}\n`;
+  assert.equal(isOurEntry(OLD), false);
+  assert.equal(isOurEntry(OLD, OLD), true, "a registered path is ours");
+  const h = ompHome(original);
   const r = installHarness("omp", { env: h.env });
-  assert.equal(r.entry, "updated");
-  assert.equal(readFileSync(h.file, "utf8"), `extensions:\n  - ${OMP_EXTENSION_PATH}\n`);
-  const flow = ompHome("extensions: [/a/b.js]\n");
-  const f = installHarness("omp", { env: flow.env });
-  assert.equal(f.ok, false);
-  assert.equal(readFileSync(flow.file, "utf8"), "extensions: [/a/b.js]\n");
+  assert.equal(r.entry, "added");
+  assert.match(r.notes.join(" "), /\/old\/clone\/src\/omp\/extension\.js/);
+  assert.equal(readFileSync(h.file, "utf8"), `extensions:\n  - ${OLD}\n  - ${OMP_EXTENSION_PATH}\n`);
+  uninstallHarness("omp", { env: h.env });
+  assert.equal(readFileSync(h.file, "utf8"), original);
+  assert.equal(uninstallHarness("omp", { env: h.env }).changed, false, "only the third party's entry is left");
+});
+
+await test("an entry a registered install of another clone wrote is replaced, and uninstall still restores the first bytes", () => {
+  const original = "theme: dark\n";
+  const h = ompHome(original);
+  installHarness("omp", { env: h.env });
+  registerAs(h.file, OLD);
+  assert.equal(installHarness("omp", { env: h.env }).entry, "updated");
+  assert.equal(readFileSync(h.file, "utf8"), `${original}extensions:\n  - ${OMP_EXTENSION_PATH}\n`);
+  uninstallHarness("omp", { env: h.env });
+  assert.equal(readFileSync(h.file, "utf8"), original);
+});
+
+await test("edits made after an install survive a second install and the uninstall", () => {
+  const h = ompHome("theme: dark\n");
+  installHarness("omp", { env: h.env });
+  registerAs(h.file, OLD);
+  writeFileSync(h.file, readFileSync(h.file, "utf8") + "added: later\n");
+  installHarness("omp", { env: h.env });
+  uninstallHarness("omp", { env: h.env });
+  assert.equal(readFileSync(h.file, "utf8"), "theme: dark\nadded: later\n");
+  // The entry taken out by hand, the file edited, then installed again.
+  const g = ompHome("theme: dark\n");
+  installHarness("omp", { env: g.env });
+  writeFileSync(g.file, "theme: light\n");
+  installHarness("omp", { env: g.env });
+  uninstallHarness("omp", { env: g.env });
+  assert.equal(readFileSync(g.file, "utf8"), "theme: light\n");
+});
+
+await test("a shape that could be read two ways is refused and nothing is written", () => {
+  for (const text of [
+    "extensions: [/a/b.js]\n",
+    "extensions: /a/b.js\n",
+    "extensions: &x\n  - /a/b.js\n",
+    "extensions: *x\n",
+    '"extensions":\n  - /a/b.js\n',
+    "'extensions': []\n",
+    "extensions:\n  - /a/b.js\nextensions:\n  - /c.js\n",
+    "extensions:\n  - /a/b\n    more\n",
+    "extensions:\n  - path: /a/b.js\n",
+    "extensions:\n  - |\n    /a/b.js\n",
+    "extensions:\n  -\n    /a/b.js\n",
+    "extensions:\n  - /a/b.js\n    - /c.js\n",
+    "extensions:\n  path: /a/b.js\n",
+    "extensions:\n  - *x\n",
+    '{ "extensions": [] }\n',
+    "- a\n- b\n",
+    "just text\n",
+    "a: 1\n---\nb: 2\n",
+    "a: 1\n...\n",
+    "<<: *base\n",
+    "? extensions\n: []\n",
+    "\textensions: []\n",
+  ]) {
+    assert.equal(scanExtensions(text).kind, "unsupported", JSON.stringify(text));
+    assert.equal(withEntry(text), null, JSON.stringify(text));
+    const h = ompHome(text);
+    const r = installHarness("omp", { env: h.env });
+    assert.equal(r.ok, false, JSON.stringify(text));
+    assert.ok(r.reason.includes(OMP_EXTENSION_PATH), "the reason says what to add by hand");
+    assert.equal(readFileSync(h.file, "utf8"), text);
+    assert.deepEqual(readdirSync(h.dir), ["config.yml"]);
+  }
+});
+
+await test("install edits quotes, comments, CRLF and a list at the margin without touching the rest", () => {
+  const line = (indent = "  ") => `${indent}- ${OMP_EXTENSION_PATH}`;
+  assert.equal(withEntry("---\na: 1\n"), `---\na: 1\nextensions:\n${line()}\n`);
+  assert.equal(withEntry("extensions: [] # none yet\nb: 1\n"), `extensions: # none yet\n${line()}\nb: 1\n`);
+  assert.equal(withEntry("a: 1\r\nextensions:\r\n  - /a/b.js\r\nb: 1\r\n"), `a: 1\r\nextensions:\r\n  - /a/b.js\r\n${line()}\r\nb: 1\r\n`);
+  assert.equal(withEntry("extensions:\n- '/a # b.js' # mine\n"), `extensions:\n- '/a # b.js' # mine\n${line("")}\n`);
+  assert.equal(scanExtensions("extensions:\n- '/a # b.js' # mine\n").entries[0].value, "/a # b.js");
+  assert.equal(scanExtensions(`extensions:\n  - "${OMP_EXTENSION_PATH.replaceAll("\\", "\\\\")}"\n`).entries[0].value, OMP_EXTENSION_PATH);
+  assert.equal(withEntry("text: |\n  extensions: [x]\n"), `text: |\n  extensions: [x]\nextensions:\n${line()}\n`);
+  assert.equal(withEntry("extensions:\n"), `extensions:\n${line()}\n`);
+  assert.equal(
+    withoutEntry(`extensions:\n  # why\n${line()}\nb: 1\n`),
+    "  # why\nb: 1\n",
+    "a comment in the list is the person's"
+  );
+});
+
+await test("the config keeps its permissions and its symlink; the backup and the record are private and hold no secret", () => {
+  const secret = "sk-fictitious-084";
+  const h = ompHome(`apiKey: ${secret}\n`);
+  if (posix) chmodSync(h.file, 0o600);
+  const r = installHarness("omp", { env: h.env });
+  const record = readFileSync(recordPath(), "utf8");
+  assert.doesNotMatch(record, /sk-fictitious|apiKey/);
+  const status = harnessStatus({ env: { ...h.env, CODEX_HOME: "/nonexistent", COPILOT_HOME: "/nonexistent" } }).find((x) => x.harness === "omp");
+  assert.doesNotMatch(JSON.stringify(status) + harnessLine(status) + JSON.stringify(r), /sk-fictitious/);
+  assert.match(readFileSync(r.backupPath, "utf8"), /sk-fictitious/, "the backup is a copy");
+  if (posix) {
+    assert.equal(modeOf(h.file), 0o600);
+    assert.equal(modeOf(r.backupPath), 0o600);
+    assert.equal(modeOf(recordPath()), 0o600);
+    uninstallHarness("omp", { env: h.env });
+    assert.equal(modeOf(h.file), 0o600);
+    const fresh = ompHome();
+    installHarness("omp", { env: fresh.env });
+    assert.equal(modeOf(fresh.file), 0o600, "a file install creates is private");
+    const real = ompHome("a: 1\n");
+    const linked = ompHome();
+    symlinkSync(real.file, linked.file);
+    installHarness("omp", { env: linked.env });
+    assert.equal(lstatSync(linked.file).isSymbolicLink(), true);
+    assert.ok(readFileSync(real.file, "utf8").includes(OMP_EXTENSION_PATH));
+  }
+});
+
+await test("each omp profile has its own record, and a missing backup falls back to taking the entry out", () => {
+  const a = ompHome("# a\nx: 1");
+  const b = ompHome("# b\ny: 1");
+  const first = installHarness("omp", { env: a.env });
+  installHarness("omp", { env: b.env });
+  rmSync(first.backupPath);
+  uninstallHarness("omp", { env: b.env });
+  assert.equal(readFileSync(b.file, "utf8"), "# b\ny: 1", "byte for byte, no newline added");
+  uninstallHarness("omp", { env: a.env });
+  assert.equal(readFileSync(a.file, "utf8"), "# a\nx: 1\n");
+});
+
+await test("a record in the first format, which held the whole config, is read and rewritten without it", async () => {
+  await withHome(makeHome(), () => {
+    const h = ompHome();
+    const original = "apiKey: sk-fictitious-084\n";
+    const written = `${original}extensions:\n  - ${OMP_EXTENSION_PATH}\n`;
+    writeFileSync(h.file, written);
+    mkdirSync(path.dirname(recordPath()), { recursive: true });
+    writeFileSync(recordPath(), JSON.stringify({ file: h.file, created: false, original, written }));
+    assert.equal(installHarness("omp", { env: h.env }).entry, "present");
+    assert.doesNotMatch(readFileSync(recordPath(), "utf8"), /sk-fictitious/);
+    uninstallHarness("omp", { env: h.env });
+    assert.equal(readFileSync(h.file, "utf8"), original);
+  });
 });
 
 await test("install refuses when omp has never run here", () => {
