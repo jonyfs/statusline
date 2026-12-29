@@ -1,8 +1,9 @@
-import { readFileSync, writeFileSync, mkdirSync, existsSync, renameSync, unlinkSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, existsSync, unlinkSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 import os from "node:os";
 import { fileURLToPath } from "node:url";
+import { writeAtomic } from "./atomicWrite.js";
 import {
   applyCodexItems,
   removeCodexStatusLine,
@@ -17,6 +18,7 @@ import {
 } from "./codexConfig.js";
 import { copilotHome, readCopilotSettings } from "./copilotSettings.js";
 import { installOpencode, uninstallOpencode, opencodeStatus } from "./opencodeConfig.js";
+import { installOmp, uninstallOmp, ompStatus } from "./ompConfig.js";
 import { parseHooks, addCodexHook, removeCodexHook, hasCodexHook } from "./codexHooks.js";
 import { findOnPath } from "./codexLaunch.js";
 import { latestPointer } from "./codexSession.js";
@@ -130,13 +132,25 @@ function loadSettings() {
   return parsed;
 }
 
-function backupSettings(settings) {
-  mkdirSync(backupDir(), { recursive: true });
+/**
+ * Writes one backup and returns its path. `wx` refuses a name already taken, so
+ * two backups in the same millisecond never replace one another.
+ */
+function writeBackup(label, ext, content) {
+  mkdirSync(backupDir(), { recursive: true, mode: 0o700 });
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-  const backupPath = path.join(backupDir(), `settings.${stamp}.json`);
-  writeFileSync(backupPath, JSON.stringify(settings, null, 2));
-  return backupPath;
+  for (let n = 1; ; n++) {
+    const to = path.join(backupDir(), `${label}.${stamp}${n > 1 ? `-${n}` : ""}${ext}`);
+    try {
+      writeFileSync(to, content, { flag: "wx", mode: 0o600 });
+      return to;
+    } catch (error) {
+      if (error.code !== "EEXIST") throw error;
+    }
+  }
 }
+
+const backupSettings = (settings) => writeBackup("settings", ".json", JSON.stringify(settings, null, 2));
 
 /**
  * Written to a temporary file beside the target and renamed over it, which
@@ -145,20 +159,7 @@ function backupSettings(settings) {
  * file for everything else it is configured with.
  */
 function writeSettings(settings) {
-  const file = settingsPath();
-  mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
-  try {
-    writeFileSync(tmp, JSON.stringify(settings, null, 2) + "\n");
-    renameSync(tmp, file);
-  } catch (err) {
-    try {
-      unlinkSync(tmp);
-    } catch {
-      // nothing to clean up
-    }
-    throw err;
-  }
+  writeAtomic(settingsPath(), JSON.stringify(settings, null, 2) + "\n");
 }
 
 /**
@@ -516,29 +517,7 @@ export function uninstall() {
 const codexHome = (env) => env.CODEX_HOME || path.join(os.homedir(), ".codex");
 
 /** A copy of a file before it is changed, beside the plugin's other backups. */
-function backupFile(file, label) {
-  mkdirSync(backupDir(), { recursive: true });
-  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-  const to = path.join(backupDir(), `${label}.${stamp}${path.extname(file)}`);
-  writeFileSync(to, readFileSync(file));
-  return to;
-}
-
-function writeAtomic(file, text) {
-  mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
-  try {
-    writeFileSync(tmp, text);
-    renameSync(tmp, file);
-  } catch (err) {
-    try {
-      unlinkSync(tmp);
-    } catch {
-      // nothing to clean up
-    }
-    throw err;
-  }
-}
+const backupFile = (file, label) => writeBackup(label, path.extname(file), readFileSync(file));
 
 /**
  * How often Copilot CLI re-runs the command, in seconds (specs/033-copilot-
@@ -964,7 +943,8 @@ export function installHarness(harness, { env = process.env, quietFooter: quiet,
   }
   if (harness === "codex") return installCodex(env, theme, pane);
   if (harness === "opencode") return installOpencode({ env, backup: (f) => backupFile(f, "opencode-tui") });
-  return { ok: false, reason: `Unknown harness "${harness}". Use copilot, codex or opencode.` };
+  if (harness === "omp") return installOmp({ env, backup: (f) => backupFile(f, "omp-config") });
+  return { ok: false, reason: `Unknown harness "${harness}". Use copilot, codex, opencode or omp.` };
 }
 
 /** Removes this plugin from another harness's status line, and nothing else. */
@@ -983,7 +963,8 @@ export function uninstallHarness(harness, { env = process.env } = {}) {
   }
   if (harness === "codex") return uninstallCodex(env);
   if (harness === "opencode") return uninstallOpencode({ env, backup: (f) => backupFile(f, "opencode-tui") });
-  return { changed: false, reason: `Unknown harness "${harness}". Use copilot, codex or opencode.` };
+  if (harness === "omp") return uninstallOmp({ env, backup: (f) => backupFile(f, "omp-config") });
+  return { changed: false, reason: `Unknown harness "${harness}". Use copilot, codex, opencode or omp.` };
 }
 
 /** Each other harness found on this machine, and whether this plugin is set up in it. */
@@ -1019,5 +1000,8 @@ export function harnessStatus({ env = process.env } = {}) {
   // OpenCode's TUI plugin (specs/038-opencode).
   const oc = opencodeStatus({ env });
   if (oc) out.push(oc);
+  // oh-my-pi's extension.
+  const omp = ompStatus({ env });
+  if (omp) out.push(omp);
   return out;
 }

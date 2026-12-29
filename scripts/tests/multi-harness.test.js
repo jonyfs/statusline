@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync } from "node:fs";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import os from "node:os";
 import { test, stripAnsi } from "../test-harness.js";
 import { renderPayload } from "../../src/render.js";
@@ -36,6 +38,29 @@ await test("Copilot is recognised by its loader's variable or by its payload, an
   assert.equal(detectHarness({ allow_all_enabled: false }, {}), "claude", "a field alone is not a harness");
   assert.equal(detectHarness(fullPayload({ now: NOW }), {}), "claude");
   assert.equal(detectHarness({}, {}), "claude");
+});
+
+await test("a block this plugin built wins over an inherited Copilot variable", () => {
+  const inherited = { COPILOT_CLI_BINARY_VERSION: "1.0.117" };
+  for (const name of ["codex", "opencode", "omp"]) assert.equal(detectHarness({ [name]: {} }, inherited), name);
+  for (const bad of [null, true, "x", []]) assert.equal(detectHarness({ codex: bad, opencode: bad, omp: bad }, {}), "claude");
+  for (const partial of [null, undefined, "x", 3, []]) assert.equal(detectHarness(partial, {}), "claude");
+});
+
+await test("Claude Code started from Copilot's shell is still Claude Code", () => {
+  const inherited = { COPILOT_CLI_BINARY_VERSION: "1.0.117" };
+  assert.equal(detectHarness(fullPayload({ now: NOW }), inherited), "claude");
+  assert.equal(detectHarness({ output_style: { name: "default" } }, inherited), "claude");
+  assert.equal(detectHarness({ rate_limits: {} }, inherited), "claude");
+  assert.equal(detectHarness(fixture, inherited), "copilot");
+  assert.equal(detectHarness({ ...fixture, output_style: { name: "default" } }, inherited), "copilot", "ai_used is Copilot's alone");
+});
+
+await test("a payload with only its harness block invents no limit, cost or Claude model", () => {
+  for (const name of ["codex", "opencode", "omp"]) {
+    const out = render({ [name]: {} });
+    assert.doesNotMatch(out, /Claude| 5h | 7d |\$|limit ~/, `${name}: ${out}`);
+  }
 });
 
 // Story 1: rendering under Copilot ------------------------------------------
@@ -253,4 +278,67 @@ await test("harness status reports each harness found, and whether this plugin i
   assert.deepEqual(s.map((h) => [h.harness, h.configured]), [["copilot", true], ["codex", true]]);
   const none = harnessStatus({ env: { COPILOT_HOME: path.join(os.tmpdir(), "nope-1"), CODEX_HOME: path.join(os.tmpdir(), "nope-2") } });
   assert.deepEqual(none, []);
+});
+
+// All five in one HOME ----------------------------------------
+
+await test("five agents in one HOME: installed twice, removed in reverse, and each removal leaves the others working", () => {
+  const home = tempDir("statusline-five-");
+  const cli = fileURLToPath(new URL("../../bin/cli.js", import.meta.url));
+  const files = {
+    claude: [".claude/settings.json", '{\n  "model": "opus"\n}\n'],
+    codex: [".codex/config.toml", 'model = "gpt-5"\n\n[tui]\nnotifications = true\n'],
+    copilot: [".copilot/settings.json", '{\n  "theme": "dark"\n}\n'],
+    opencode: [".config/opencode/tui.json", '{\n  "theme": "system",\n  "plugin": ["other"]\n}\n'],
+    omp: [".omp/agent/config.yml", "modelRoles:\n  default: x\nextensions:\n  - /other.js\n"],
+  };
+  const read = (name) => readFileSync(path.join(home, files[name][0]), "utf8");
+  for (const [file, text] of Object.values(files)) {
+    mkdirSync(path.dirname(path.join(home, file)), { recursive: true });
+    writeFileSync(path.join(home, file), text);
+  }
+  const env = { HOME: home, USERPROFILE: home, PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, COLUMNS: "120" };
+  const run = (...args) => {
+    const r = spawnSync(process.execPath, [cli, ...args], { cwd: home, env, encoding: "utf8", input: "" });
+    assert.equal(r.status, 0, `${args.join(" ")}: ${r.stderr}${r.stdout}`);
+    return r.stdout;
+  };
+  const flags = (name) => (name === "claude" ? [] : ["--harness", name]);
+  const names = Object.keys(files);
+  const label = { claude: /install: statusLine.* intact/, codex: /install: Codex found.*set up with this plugin/, copilot: /install: Copilot CLI found.*set up with this plugin/, opencode: /install: OpenCode found.*set up with this plugin/, omp: /install: oh-my-pi \(omp\) found.*set up with this plugin/ };
+
+  for (const name of names) {
+    run("install", ...flags(name));
+    const once = read(name);
+    run("install", ...flags(name));
+    assert.equal(read(name), once, `a second install changes nothing for ${name}`);
+  }
+  const installed = Object.fromEntries(names.map((n) => [n, read(n)]));
+  const left = [...names];
+  while (left.length) {
+    const doctor = run("doctor");
+    for (const name of names) assert.equal(label[name].test(doctor), left.includes(name), `doctor on ${name} with ${left} installed:\n${doctor.split("\n").filter((l) => l.startsWith("install")).join("\n")}`);
+    const gone = left.pop();
+    run("uninstall", ...flags(gone));
+    assert.equal(read(gone), files[gone][1], `${gone} is back as it was`);
+    for (const name of left) assert.equal(read(name), installed[name], `${name} is untouched by removing ${gone}`);
+  }
+});
+
+await test("Copilot's log with a line half written, or not JSON, still gives what the whole lines say", () => {
+  const dir = eventsDir([
+    { type: "skill.invoked", data: { name: "humanizer" }, timestamp: at(60) },
+    { type: "assistant.turn_start", timestamp: at(30) },
+  ]);
+  const file = path.join(dir, "events.jsonl");
+  writeFileSync(file, `not json\nnull\n[]\n{"type":"skill.invoked"}\n${readFileSync(file, "utf8")}{"type":"assistant.turn_e`);
+  const activity = copilotSessionActivity(dir, { now: NOW });
+  assert.deepEqual(activity.skills, ["humanizer"]);
+  assert.equal(activity.working, true);
+});
+
+await test("before Copilot names a model the chip says Copilot, never another vendor's model", () => {
+  const out = render({ cwd: "/tmp/x", ai_used: { formatted: "0" } });
+  assert.match(out, /Copilot/);
+  assert.doesNotMatch(out, /Claude/);
 });

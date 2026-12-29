@@ -202,9 +202,9 @@ this plugin, so if you've since switched to something else, yours is left
 alone. Any other `PostToolUse` hook you have is untouched. The backups stay
 where they are.
 
-## GitHub Copilot CLI, OpenAI Codex and OpenCode
+## GitHub Copilot CLI, OpenAI Codex, OpenCode and oh-my-pi
 
-The same clone also sets up three other coding agents. They differ in what
+The same clone also sets up four other coding agents. They differ in what
 they allow, so they get different amounts of this bar.
 
 **GitHub Copilot CLI runs this bar.** Copilot runs a status line command the
@@ -221,7 +221,7 @@ alone. Restart Copilot CLI to see it. `uninstall --harness copilot` takes it
 out again.
 
 The install asks Copilot to re-run the bar every 10 seconds. Claude Code gets
-60. Copilot only redraws the bar when its own session state changes. A
+2. Copilot only redraws the bar when its own session state changes. A
 resized window, a todo the agent ticked off, an effort picked with `/model`
 and a new quota figure don't count as changes there, so each of them waits
 for the next tick. Ten seconds keeps that wait short at six redraws a minute.
@@ -426,11 +426,19 @@ there:
 node ~/.claude/statusline-plugin/bin/cli.js install --harness opencode
 ```
 
-That adds one entry to the `plugin` list in OpenCode's `tui.json` (in
-`$XDG_CONFIG_HOME/opencode`, `~/.config/opencode` by default), pointing at
-`src/opencode/tui.tsx` in this clone. It creates the file when there is none,
-backs it up when there is one, and keeps every other key and plugin. Restart
-OpenCode to see the bar. `uninstall --harness opencode` removes the entry,
+That adds one entry pointing at the `src/opencode` folder in this clone.
+OpenCode 1.x keeps its plugins in `tui.json`, under `plugin`; OpenCode 2 keeps
+them in `cli.json`, under `plugins`. Install edits whichever of the two exist
+in `$XDG_CONFIG_HOME/opencode` (`~/.config/opencode` by default), and creates
+`tui.json` when there is neither: OpenCode 2 copies it into `cli.json` the
+first time it starts. Each file is backed up first, and every other key and
+plugin stays. Restart OpenCode to see the bar.
+
+Releases up to 1.70.0 registered the file `src/opencode/tui.tsx`, which
+OpenCode 2 skips without a message. If you installed with one of those, run
+the install again. `doctor` says so when it finds the old entry.
+
+ `uninstall --harness opencode` removes the entry,
 and when nothing else in the file changed since install, it puts back the
 exact file you had, or removes the one install created.
 
@@ -449,38 +457,89 @@ redraws after OpenCode's own events (a message, a status change, a todo),
 every ten seconds for git and the clock, and when the window is resized. If a
 redraw fails or takes more than four seconds, the last bar stays on screen.
 The plugin needs `node` on the PATH OpenCode starts with. To use another one,
-give its path as the plugin's option in `tui.json`:
-`["/path/to/src/opencode/tui.tsx", { "node": "/opt/node/bin/node" }]`.
+give its path as the plugin's option. In `tui.json` that is
+`["/path/to/src/opencode", { "node": "/opt/node/bin/node" }]`, and in
+`cli.json`
+`{ "package": "/path/to/src/opencode", "options": { "node": "/opt/node/bin/node" } }`.
+A later install keeps the option.
 
-`doctor` lists OpenCode with the others and says whether the plugin is in its
-`tui.json`.
+OpenCode 2 gives plugins no todo list and no count of changed lines, so those
+two are missing there. The session cost it reports includes subagents.
 
-What each one shows, measured against Copilot CLI 1.0.91, Codex CLI 0.160.1
-and OpenCode 1.18.35. "Codex footer" is Codex's own items, from `install
+`doctor` lists OpenCode with the others and says whether the plugin is in the
+file your OpenCode reads.
+
+### oh-my-pi (omp)
+
+omp runs no status line command either, but it loads extensions listed in its
+`config.yml`, and an extension can draw a widget under the prompt. The bar
+goes there:
+
+```bash
+node ~/.claude/statusline-plugin/bin/cli.js install --harness omp
+```
+
+That adds one entry to the `extensions` list in omp's `config.yml`, or in
+`config.yaml` when that is the one you have, pointing at
+`src/omp/extension.js` in this clone. The file is in `~/.omp/agent`, and
+install follows `PI_CODING_AGENT_DIR`, `PI_CONFIG_DIR`, `OMP_PROFILE` and
+`PI_PROFILE` the way omp does. Each omp profile has its own list, so for one
+you name run the install with `OMP_PROFILE=<name>` in front. It creates
+`config.yml` when there is neither,
+backs it up when there is one, and keeps every other key. Restart omp to see
+the bar. `uninstall --harness omp` removes the entry, and when nothing else
+in the file changed since install, it puts back the exact file you had.
+
+Install edits a `config.yml` with no `extensions` key, with a block list or
+with `[]`. It leaves anything else alone and says so: a flow list such as
+`extensions: [a.js]`, a quoted key, a merge, or a file with more than one YAML
+document. Only this clone's path, or the one a previous install recorded,
+counts as this plugin's entry. Another path that ends in
+`src/omp/extension.js` stays, and install names it. Changes you make to the
+file after installing are kept when you uninstall.
+
+The backup and the install record can only be read by you, and the record
+holds no text from your configuration.
+
+The extension reads what omp already knows about the session: the model and
+its context window, the thinking level, the context share omp reports, the
+session cost, whether it is working and how long the session has been open
+in this window. omp reports no usage windows, so the 5-hour and 7-day chips
+are absent. It does not read omp's todo list or skills. The bar is drawn by the same renderer as in
+Claude Code, run by `node` in a separate process, and redraws after omp's own
+events, when the window is resized and every ten seconds. In print and RPC
+modes, where omp has no screen, the extension does nothing. If a redraw fails or takes more than four
+seconds, the last bar stays. omp's own footer stays as it is. To run another
+`node`, set `CLAUDE_STATUSLINE_NODE` to its path.
+
+`doctor` lists omp with the others.
+
+What each one shows, measured against Copilot CLI 1.0.91, Codex CLI 0.160.1,
+OpenCode 1.18.35 and 2.5.1, and omp 19.8.16. "Codex footer" is Codex's own items, from `install
 --harness codex`. "Codex pane" is the bar under Codex, from `cli.js codex`:
 
-| | Claude Code | Copilot CLI | Codex footer | Codex pane | OpenCode |
-|---|---|---|---|---|---|
-| Directory, repository, branch, tree state, PR, CI | yes | yes | project, branch and pull request | yes | yes |
-| Lines changed, session duration | yes | yes | committed changes on the branch | session duration | yes, from the session |
-| Model | yes | yes, and the model `Auto` routed to | yes, with reasoning | yes | yes, under the provider's name for it |
-| Effort | yes | yes, from Copilot's session log or settings | in the model item | yes, from the session file | the variant you picked, when there is one |
-| Context % | yes | yes, from the first frame | yes | yes, once Codex sends token counts | yes, OpenCode's own figure |
-| Fits the terminal's width | yes, from `COLUMNS` | yes, read from the terminal | no, the end of the line is cut | yes, the pane's width | yes, OpenCode's width |
-| 5-hour, 7-day, spend limit, burn rate | yes | none exist | 5-hour and weekly | the windows your plan has, by length (`5h`, `7d`, `30d`), with burn rate on the 5-hour one | none exist |
-| Monthly premium and chat quota | n/a | yes, through `gh` | no | n/a | n/a |
-| AI credits, and the session limit | n/a | yes | no | no | n/a |
-| Codex credit balance | n/a | n/a | no | yes, when the account has one | n/a |
-| Prompt cache | yes | no | no | no | no |
-| Skills, working or idle | yes | yes, from Copilot's session log | working state only | working state only | working state only |
-| Todo | yes | yes, from the session's database | task progress | no | yes, from the session |
-| Vim, fast mode | yes | no | fast mode | no | no |
-| rtk savings, update notice | yes | yes | no | yes | yes |
-| Premium requests, allow-all | n/a | yes | the permission profile | no | n/a |
-| Colors | Catppuccin, by level | Catppuccin, by level | one per item, from the theme | Catppuccin, by level | Catppuccin, by level |
-| Subagent rows | yes | yes, after the bar | no | no | no |
-| Git gates running in other worktrees | yes | yes | no | yes, when the pane has room | yes |
-| Gate scripts run without a hook | yes, on Linux and macOS | yes, on Linux and macOS | no | yes, when the pane has room | yes, on Linux and macOS |
+| | Claude Code | Copilot CLI | Codex footer | Codex pane | OpenCode | omp |
+|---|---|---|---|---|---|---|
+| Directory, repository, branch, tree state, PR, CI | yes | yes | project, branch and pull request | yes | yes | yes |
+| Lines changed, session duration | yes | yes | committed changes on the branch | session duration | yes, from the session (2.x: session duration only) | session duration |
+| Model | yes | yes, and the model `Auto` routed to | yes, with reasoning | yes | yes, under the provider's name for it | yes |
+| Effort | yes | yes, from Copilot's session log or settings | in the model item | yes, from the session file | the variant you picked, when there is one | yes, omp's thinking level |
+| Context % | yes | yes, from the first frame | yes | yes, once Codex sends token counts | yes, OpenCode's own figure | yes, omp's own figure |
+| Fits the terminal's width | yes, from `COLUMNS` | yes, read from the terminal | no, the end of the line is cut | yes, the pane's width | yes, OpenCode's width | yes, omp's width |
+| 5-hour, 7-day, spend limit, burn rate | yes | none exist | 5-hour and weekly | the windows your plan has, by length (`5h`, `7d`, `30d`), with burn rate on the 5-hour one | none exist | none reported |
+| Monthly premium and chat quota | n/a | yes, through `gh` | no | n/a | n/a | n/a |
+| AI credits, and the session limit | n/a | yes | no | no | n/a | n/a |
+| Codex credit balance | n/a | n/a | no | yes, when the account has one | n/a | n/a |
+| Prompt cache | yes | no | no | no | no | no |
+| Skills, working or idle | yes | yes, from Copilot's session log | working state only | working state only | working state only | working state only |
+| Todo | yes | yes, from the session's database | task progress | no | yes, from the session (not in 2.x) | no |
+| Vim, fast mode | yes | no | fast mode | no | no | no |
+| rtk savings, update notice | yes | yes | no | yes | yes | yes |
+| Premium requests, allow-all | n/a | yes | the permission profile | no | n/a | n/a |
+| Colors | Catppuccin, by level | Catppuccin, by level | one per item, from the theme | Catppuccin, by level | Catppuccin, by level | Catppuccin, by level |
+| Subagent rows | yes | yes, after the bar | no | no | no | no |
+| Git gates running in other worktrees | yes | yes | no | yes, when the pane has room | yes | yes |
+| Gate scripts run without a hook | yes, on Linux and macOS | yes, on Linux and macOS | no | yes, when the pane has room | yes, on Linux and macOS | yes, on Linux and macOS |
 
 Under Copilot the 5-hour and 7-day chips are absent, not `—`: Copilot has no
 such limits, and `—` would say a value exists and is unknown. What Copilot

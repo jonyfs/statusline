@@ -593,8 +593,11 @@ export function terminalReport(harness = "claude", { readTty, settings = null, e
  */
 export function harnessLine(h) {
   if (h.harness === "codex" && h.items !== undefined) return codexLine(h);
-  const name = { copilot: "Copilot CLI", opencode: "OpenCode" }[h.harness] ?? "Codex";
+  const name = { copilot: "Copilot CLI", opencode: "OpenCode", omp: "oh-my-pi (omp)" }[h.harness] ?? "Codex";
   const base = `install: ${name} found at ${h.home}, ${h.configured ? "set up with this plugin" : `not set up (run install --harness ${h.harness})`}`;
+  if (h.harness === "opencode" && h.configured && h.current === false) {
+    return `${base}, but its entry is out of date and OpenCode may not load it (install --harness opencode updates it)`;
+  }
   if (h.harness !== "copilot" || !h.configured) return base;
   const interval = h.refreshInterval ? `refreshes every ${h.refreshInterval}s` : "refreshes only on Copilot's own events";
   const footer = h.quietFooter
@@ -810,6 +813,7 @@ export function accountOf(readings, payload, now = Date.now()) {
   }
   if (harness === "copilot") return { kind: "copilot", evidence: "quotas via gh" };
   if (harness === "opencode") return { kind: "opencode", evidence: "no usage windows" };
+  if (harness === "omp") return { kind: "omp", evidence: "no usage windows" };
   const kind = readings?.accountKind?.value ?? null;
   const seen = accountKindOf(payload);
   const cache = readings?.usageCache?.value ?? null;
