@@ -919,7 +919,7 @@ export function gather(payload, probe, { now = Date.now(), off = null, copilotSe
   // Before Codex's first turn its rollout names no model yet, and the name of
   // another vendor's model family would be wrong there (specs/035-codex-pane).
   const modelName =
-    payloadText(payload?.model?.display_name) ?? payloadText(payload?.model?.id) ?? ({ codex: "Codex", opencode: "OpenCode", omp: "omp" }[harness] ?? "Claude");
+    payloadText(payload?.model?.display_name) ?? payloadText(payload?.model?.id) ?? ({ codex: "Codex", copilot: "Copilot", opencode: "OpenCode", omp: "omp" }[harness] ?? "Claude");
 
   return {
     cwd,
