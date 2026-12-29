@@ -349,7 +349,7 @@ async function main() {
         if (harness === "opencode") {
           const entry = {
             added: "added to the plugin list",
-            updated: "now points at this clone (it pointed at another one)",
+            updated: "now points at this clone (it pointed at another one, or at a file OpenCode 2 skips)",
             present: "already in the plugin list",
           }[r.entry];
           console.log(`  Plugin:        ${r.plugin}`);
@@ -450,6 +450,10 @@ async function main() {
         const { uninstallHarness } = await import("../src/install.js");
         const r = uninstallHarness(harness);
         console.log(r.changed ? (r.removedFile ? `Statusline removed: ${r.file} was created by install and is gone again.` : `Statusline removed from ${r.file}.`) : r.reason);
+        for (const { file, removedFile } of r.also ?? []) {
+          console.log(removedFile ? `${file} was created by install and is gone again.` : `Removed from ${file} too.`);
+        }
+        for (const reason of r.failed ?? []) console.log(reason);
         if (r.footerRestored) console.log(`Copilot's footer is back to what it was before --quiet-footer.`);
         if (r.themeRestored) console.log(`Codex's theme is back to what it was before --theme.`);
         if (r.hookRemoved) console.log(`SessionStart hook removed from Codex's hooks.json; other hooks were left as they were.`);

@@ -13,6 +13,9 @@
  *   todos                         api.state.session.todo(id): content, status
  *   providers                     api.state.provider: models[id].name, limit.context
  *
+ * OpenCode 2.x hands its plugins another object, `ctx`; opencodeSnapshotV2()
+ * reads the same snapshot from it (specs/084-omp).
+ *
  * Every figure is OpenCode's own. The context share is the formula OpenCode's
  * sidebar uses: the last assistant message with output, its input, output,
  * reasoning and cache tokens over the model's context limit. Without a limit
@@ -56,8 +59,8 @@ function lastModelRef(messages) {
 
 function modelInfo(providers, providerID, modelID) {
   if (!Array.isArray(providers)) return null;
-  const provider = providers.find((p) => isObject(p) && p.id === providerID);
-  const model = isObject(provider?.models) ? provider.models[modelID] : null;
+  const provider = providers.find((p) => isObject(p) && p.id === providerID && isObject(p.models) && isObject(p.models[modelID]));
+  const model = provider?.models[modelID];
   return isObject(model) ? model : null;
 }
 
@@ -141,4 +144,64 @@ export function opencodePayload(snapshot, { now = Date.now() } = {}) {
     if (Object.keys(cost).length) payload.cost = cost;
   }
   return payload;
+}
+
+const attempt = (fn) => {
+  try {
+    return fn() ?? undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+/** The session on screen in OpenCode 2.x, or null on the home screen. */
+export function opencodeSessionV2(ctx) {
+  const route = attempt(() => ctx.ui.router.current());
+  return route?.type === "session" ? text(route.sessionID) : null;
+}
+
+/**
+ * The messages OpenCode 2.x counts the context from: those after the last
+ * finished compaction, and before the message the person reverted to.
+ */
+function countedMessages(messages, revertID) {
+  if (!Array.isArray(messages)) return undefined;
+  const cut = revertID ? messages.findIndex((m) => m?.id === revertID) : -1;
+  const kept = cut === -1 ? messages : messages.slice(0, cut);
+  return kept.slice(kept.findLastIndex((m) => m?.type === "compaction" && m.status === "completed") + 1);
+}
+
+/** OpenCode 2.x names an unset variant "default"; 1.x leaves it out. */
+const variantOf = (model) => (model?.variant === "default" ? undefined : model?.variant);
+
+/** OpenCode 2.x's plugin context, read as the snapshot opencodePayload() takes. */
+export function opencodeSnapshotV2(ctx) {
+  const id = opencodeSessionV2(ctx);
+  const data = ctx?.data;
+  const session = id ? attempt(() => data.session.get(id)) : undefined;
+  const place = session?.location ?? attempt(() => ctx.location);
+  const info = attempt(() => data.location.info(place)) ?? attempt(() => ctx.location);
+  const models = attempt(() => data.location.model.list(place));
+  const messages = id ? countedMessages(attempt(() => data.session.message.list(id)), session?.revert?.messageID) : undefined;
+  const status = id ? attempt(() => data.session.status(id)) : undefined;
+  return {
+    version: attempt(() => ctx.app.version),
+    directory: place?.directory,
+    worktree: info?.project?.directory,
+    providers: (Array.isArray(models) ? models : []).map((m) => ({ id: m?.providerID, models: { [m?.id]: m } })),
+    // `cost` on the session leaves its subagents out; OpenCode shows the sum.
+    session: session && {
+      ...session,
+      cost: attempt(() => data.session.cost(id)) ?? session.cost,
+      model: session.model && { ...session.model, variant: variantOf(session.model) },
+    },
+    messages: messages?.map((m) => ({
+      role: m?.type,
+      providerID: m?.model?.providerID,
+      modelID: m?.model?.id,
+      variant: variantOf(m?.model),
+      tokens: m?.tokens,
+    })),
+    status: { type: status === "running" ? "busy" : status },
+  };
 }
