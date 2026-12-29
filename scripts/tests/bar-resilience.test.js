@@ -80,6 +80,9 @@ await test("a quiet repository is not asked again within the reuse window, and a
   git("-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "one");
   const home = makeHome();
   await withHome(home, async () => {
+    // Apple's /usr/bin/git looks its toolchain up again under a HOME it has not
+    // seen, about 200 ms once, which is over the budget of a redraw.
+    git("--version");
     const now = Date.now();
     assert.equal(getGitInfo(repo, { now })?.branch, "main");
     const key = repoKey(repo);
