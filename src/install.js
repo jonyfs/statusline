@@ -994,7 +994,7 @@ export function harnessStatus({ env = process.env } = {}) {
   // OpenCode's TUI plugin (specs/038-opencode).
   const oc = opencodeStatus({ env });
   if (oc) out.push(oc);
-  // oh-my-pi's extension (specs/084-omp).
+  // oh-my-pi's extension.
   const omp = ompStatus({ env });
   if (omp) out.push(omp);
   return out;

@@ -12,7 +12,7 @@ import { OMP_EXTENSION_PATH, ompAgentDir, isOurEntry, withEntry, withoutEntry, s
 import { harnessLine } from "../../src/doctor.js";
 import { makeHome, withHome } from "./fixtures/home.js";
 
-// specs/084-omp. The snapshot has the shape the extension takes from omp
+// The snapshot has the shape the extension takes from omp
 // 19.8.9 on this machine: gpt-oss:20b through ollama, 8039 tokens of 131072.
 
 const NOW = Date.parse("2026-12-23T12:00:00Z");

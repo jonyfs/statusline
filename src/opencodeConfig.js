@@ -1,6 +1,6 @@
 /**
  * OpenCode's TUI configuration, as install and uninstall edit it
- * (specs/038-opencode, specs/084-omp).
+ * (specs/038-opencode).
  *
  * OpenCode 1.x lists TUI plugins in `tui.json`, key `plugin`; OpenCode 2.x in
  * `cli.json`, key `plugins`. Both are in the global config directory,

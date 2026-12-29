@@ -14,7 +14,7 @@
  *   providers                     api.state.provider: models[id].name, limit.context
  *
  * OpenCode 2.x hands its plugins another object, `ctx`; opencodeSnapshotV2()
- * reads the same snapshot from it (specs/084-omp).
+ * reads the same snapshot from it.
  *
  * Every figure is OpenCode's own. The context share is the formula OpenCode's
  * sidebar uses: the last assistant message with output, its input, output,

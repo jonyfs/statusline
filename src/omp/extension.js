@@ -1,5 +1,5 @@
 /**
- * The bar inside oh-my-pi (omp), specs/084-omp.
+ * The bar inside oh-my-pi (omp).
  *
  * omp runs no status line command, but it loads extensions listed in the
  * `extensions` array of its `config.yml`, and an extension can draw a widget

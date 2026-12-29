@@ -286,7 +286,7 @@ await test("edits made between two installs survive the uninstall, and the file 
   if (process.platform !== "win32") assert.equal(statSync(h.file).mode & 0o777, 0o600);
 });
 
-// OpenCode 2.x (specs/084-omp) --------------------------------------------------
+// OpenCode 2.x --------------------------------------------------
 //
 // The shapes below are what OpenCode 2.5.1 hands a TUI plugin's setup(ctx).
 

@@ -1,6 +1,5 @@
 /**
- * The bar's plugin for OpenCode, without its view (specs/038-opencode,
- * specs/084-omp).
+ * The bar's plugin for OpenCode, without its view (specs/038-opencode).
  *
  * OpenCode runs no status line command, but it loads TUI plugins, and one of
  * its slots is drawn under the prompt on every screen: `app_bottom` in 1.x,

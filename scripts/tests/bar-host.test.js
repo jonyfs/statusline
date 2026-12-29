@@ -7,7 +7,7 @@ import { sleep, until, fakeSpawn } from "./fixtures/fakeSpawn.js";
 import { createBarHost, nodeBinary } from "../../src/barHost.js";
 import { statuslineExtension } from "../../src/omp/extension.js";
 
-// specs/084-omp. The widget's life inside a host that stays open: one render at
+// The widget's life inside a host that stays open: one render at
 // a time, a deadline, and nothing from one session drawn in the next.
 
 const FAST = { debounceMs: 5, deadlineMs: 60, clockMs: 60_000, node: "/bin/node" };

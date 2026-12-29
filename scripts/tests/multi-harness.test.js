@@ -280,7 +280,7 @@ await test("harness status reports each harness found, and whether this plugin i
   assert.deepEqual(none, []);
 });
 
-// All five in one HOME (specs/084-omp) ----------------------------------------
+// All five in one HOME ----------------------------------------
 
 await test("five agents in one HOME: installed twice, removed in reverse, and each removal leaves the others working", () => {
   const home = tempDir("statusline-five-");

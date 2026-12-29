@@ -1,5 +1,5 @@
 /**
- * oh-my-pi's `config.yml`, as install and uninstall edit it (specs/084-omp).
+ * oh-my-pi's `config.yml`, as install and uninstall edit it.
  *
  * omp loads the extensions listed under `extensions:` in `config.yml`, or
  * `config.yaml` when only that exists, of its agent directory. This plugin's

@@ -5,7 +5,7 @@ status: done
 
 # The bar inside OpenCode
 
-> **Update, 2026-12-29 ([[084-omp/spec]])**: this spec describes OpenCode 1.x. OpenCode 2 reads
+> **Update, 2026-12-29**: this spec describes OpenCode 1.x. OpenCode 2 reads
 > `cli.json` (`plugins`) instead of `tui.json`, calls `setup(ctx)` instead of `tui(api)`, has no
 > `app_bottom` slot and skips an entry that names a file. The entry is now the `src/opencode`
 > folder, which both versions load, and install edits whichever of the two files exist.

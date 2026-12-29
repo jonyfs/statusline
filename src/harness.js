@@ -14,7 +14,7 @@
  * OpenCode sends nothing either: an `opencode` block marks a payload its TUI
  * plugin built from OpenCode's state (src/opencodePayload.js, specs/038-opencode).
  * oh-my-pi (omp) likewise: an `omp` block marks a payload its extension built
- * from omp's session state (src/ompPayload.js, specs/084-omp).
+ * from omp's session state (src/ompPayload.js).
  */
 const block = (payload, key) =>
   payload && typeof payload === "object" && payload[key] && typeof payload[key] === "object" && !Array.isArray(payload[key]);
