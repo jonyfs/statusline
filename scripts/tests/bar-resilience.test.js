@@ -80,25 +80,25 @@ await test("a quiet repository is not asked again within the reuse window, and a
   git("-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "one");
   const home = makeHome();
   await withHome(home, async () => {
-    // Apple's /usr/bin/git looks its toolchain up again under a HOME it has not
-    // seen, about 200 ms once, which is over the budget of a redraw.
-    git("--version");
+    // This is about reuse, not speed: with the 150 ms budget of a redraw, a slow
+    // machine gives up on git and there is no snapshot to reuse.
+    const budgetMs = 10_000;
     const now = Date.now();
-    assert.equal(getGitInfo(repo, { now })?.branch, "main");
+    assert.equal(getGitInfo(repo, { now, budgetMs })?.branch, "main");
     const key = repoKey(repo);
     const ranAt = readEntry(key, "gitReuse").at;
     // Inside the window with HEAD and the index unchanged: the snapshot is reused,
     // so a new untracked file is not seen yet and git did not run.
     writeFileSync(pathMod.join(repo, "untracked.txt"), "x");
-    const reused = getGitInfo(repo, { now: now + 2_000 });
+    const reused = getGitInfo(repo, { now: now + 2_000, budgetMs });
     assert.equal(reused?.branch, "main");
     assert.equal(reused?.untracked, 0, "the reused snapshot is the earlier one");
     assert.equal(readEntry(key, "gitReuse").at, ranAt, "git was not run again");
     // A branch switch rewrites HEAD: seen on the very next redraw.
     git("checkout", "-q", "-b", "feature");
-    assert.equal(getGitInfo(repo, { now: now + 4_000 })?.branch, "feature");
+    assert.equal(getGitInfo(repo, { now: now + 4_000, budgetMs })?.branch, "feature");
     // Past the window, git runs again and sees the untracked file.
-    const later = getGitInfo(repo, { now: now + 4_000 + GIT_REUSE_MS });
+    const later = getGitInfo(repo, { now: now + 4_000 + GIT_REUSE_MS, budgetMs });
     assert.equal(later.untracked, 1, "the edit shows after the window");
     assert.equal(gitSignature(pathMod.join(os.tmpdir())), null, "no repository, no reuse");
     // An empty commit and a soft reset touch neither HEAD nor the index, but
