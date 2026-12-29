@@ -3,7 +3,9 @@
  *
  * GitHub Copilot CLI runs a status line command the way Claude Code does,
  * with its own payload. Its loader exports `COPILOT_CLI_BINARY_VERSION` to the
- * command, and its payload alone carries `ai_used`; either is enough. The
+ * command, and its payload alone carries `ai_used`; either is enough. Claude
+ * Code started from Copilot's shell inherits the variable, so a payload with
+ * `output_style` or `rate_limits`, which Copilot does not send, is Claude's. The
  * Copilot-only chips (premium requests, allow-all) do not need this: they
  * show whenever their fields are present. Anything else is Claude Code.
  *
@@ -21,7 +23,8 @@ export function detectHarness(payload, env = process.env) {
   if (block(payload, "codex")) return "codex";
   if (block(payload, "opencode")) return "opencode";
   if (block(payload, "omp")) return "omp";
-  if (env?.COPILOT_CLI_BINARY_VERSION) return "copilot";
-  if (payload && typeof payload === "object" && "ai_used" in payload) return "copilot";
+  const has = (key) => Boolean(payload) && typeof payload === "object" && key in payload;
+  if (has("ai_used")) return "copilot";
+  if (env?.COPILOT_CLI_BINARY_VERSION && !has("output_style") && !has("rate_limits")) return "copilot";
   return "claude";
 }

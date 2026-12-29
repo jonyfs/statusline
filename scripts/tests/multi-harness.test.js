@@ -38,6 +38,29 @@ await test("Copilot is recognised by its loader's variable or by its payload, an
   assert.equal(detectHarness({}, {}), "claude");
 });
 
+await test("a block this plugin built wins over an inherited Copilot variable", () => {
+  const inherited = { COPILOT_CLI_BINARY_VERSION: "1.0.117" };
+  for (const name of ["codex", "opencode", "omp"]) assert.equal(detectHarness({ [name]: {} }, inherited), name);
+  for (const bad of [null, true, "x", []]) assert.equal(detectHarness({ codex: bad, opencode: bad, omp: bad }, {}), "claude");
+  for (const partial of [null, undefined, "x", 3, []]) assert.equal(detectHarness(partial, {}), "claude");
+});
+
+await test("Claude Code started from Copilot's shell is still Claude Code", () => {
+  const inherited = { COPILOT_CLI_BINARY_VERSION: "1.0.117" };
+  assert.equal(detectHarness(fullPayload({ now: NOW }), inherited), "claude");
+  assert.equal(detectHarness({ output_style: { name: "default" } }, inherited), "claude");
+  assert.equal(detectHarness({ rate_limits: {} }, inherited), "claude");
+  assert.equal(detectHarness(fixture, inherited), "copilot");
+  assert.equal(detectHarness({ ...fixture, output_style: { name: "default" } }, inherited), "copilot", "ai_used is Copilot's alone");
+});
+
+await test("a payload with only its harness block invents no limit, cost or Claude model", () => {
+  for (const name of ["codex", "opencode", "omp"]) {
+    const out = render({ [name]: {} });
+    assert.doesNotMatch(out, /Claude| 5h | 7d |\$|limit ~/, `${name}: ${out}`);
+  }
+});
+
 // Story 1: rendering under Copilot ------------------------------------------
 
 await test("under Copilot there are no chips for limits Copilot does not have", () => {
