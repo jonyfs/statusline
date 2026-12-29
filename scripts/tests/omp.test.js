@@ -265,6 +265,26 @@ await test("each omp profile has its own record, and a missing backup falls back
   assert.equal(readFileSync(a.file, "utf8"), "# a\nx: 1\n");
 });
 
+await test("two backups taken in the same millisecond are two files", () => {
+  const a = ompHome("# a\nx: 1");
+  const b = ompHome("# b\ny: 1");
+  const real = Date.prototype.toISOString;
+  Date.prototype.toISOString = () => "2026-12-29T00:00:00.000Z";
+  try {
+    const first = installHarness("omp", { env: a.env });
+    const second = installHarness("omp", { env: b.env });
+    assert.notEqual(first.backupPath, second.backupPath);
+    assert.equal(readFileSync(first.backupPath, "utf8"), "# a\nx: 1");
+    assert.equal(readFileSync(second.backupPath, "utf8"), "# b\ny: 1");
+    if (process.platform !== "win32") assert.equal(statSync(second.backupPath).mode & 0o777, 0o600);
+    for (const h of [a, b]) uninstallHarness("omp", { env: h.env });
+    assert.equal(readFileSync(a.file, "utf8"), "# a\nx: 1");
+    assert.equal(readFileSync(b.file, "utf8"), "# b\ny: 1");
+  } finally {
+    Date.prototype.toISOString = real;
+  }
+});
+
 await test("a record in the first format, which held the whole config, is read and rewritten without it", async () => {
   await withHome(makeHome(), () => {
     const h = ompHome();

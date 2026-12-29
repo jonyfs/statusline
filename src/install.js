@@ -1,9 +1,9 @@
-import { readFileSync, mkdirSync, existsSync, unlinkSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, existsSync, unlinkSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 import os from "node:os";
 import { fileURLToPath } from "node:url";
-import { writeAtomic, writePrivate } from "./atomicWrite.js";
+import { writeAtomic } from "./atomicWrite.js";
 import {
   applyCodexItems,
   removeCodexStatusLine,
@@ -132,13 +132,25 @@ function loadSettings() {
   return parsed;
 }
 
-function backupSettings(settings) {
+/**
+ * Writes one backup and returns its path. `wx` refuses a name already taken, so
+ * two backups in the same millisecond never replace one another.
+ */
+function writeBackup(label, ext, content) {
   mkdirSync(backupDir(), { recursive: true, mode: 0o700 });
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-  const backupPath = path.join(backupDir(), `settings.${stamp}.json`);
-  writePrivate(backupPath, JSON.stringify(settings, null, 2));
-  return backupPath;
+  for (let n = 1; ; n++) {
+    const to = path.join(backupDir(), `${label}.${stamp}${n > 1 ? `-${n}` : ""}${ext}`);
+    try {
+      writeFileSync(to, content, { flag: "wx", mode: 0o600 });
+      return to;
+    } catch (error) {
+      if (error.code !== "EEXIST") throw error;
+    }
+  }
 }
+
+const backupSettings = (settings) => writeBackup("settings", ".json", JSON.stringify(settings, null, 2));
 
 /**
  * Written to a temporary file beside the target and renamed over it, which
@@ -505,13 +517,7 @@ export function uninstall() {
 const codexHome = (env) => env.CODEX_HOME || path.join(os.homedir(), ".codex");
 
 /** A copy of a file before it is changed, beside the plugin's other backups. */
-function backupFile(file, label) {
-  mkdirSync(backupDir(), { recursive: true, mode: 0o700 });
-  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-  const to = path.join(backupDir(), `${label}.${stamp}${path.extname(file)}`);
-  writePrivate(to, readFileSync(file));
-  return to;
-}
+const backupFile = (file, label) => writeBackup(label, path.extname(file), readFileSync(file));
 
 /**
  * How often Copilot CLI re-runs the command, in seconds (specs/033-copilot-
