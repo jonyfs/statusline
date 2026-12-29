@@ -110,11 +110,11 @@ const USAGE = [
   `Usage: node "${process.argv[1]}" <command>`,
   "",
   "  install " + INSTALL_FLAGS,
-  "  install --harness copilot|codex|opencode [--quiet-footer|--no-quiet-footer] [--theme <catppuccin-*>|--no-theme] [--pane|--no-pane]",
+  "  install --harness copilot|codex|opencode|omp [--quiet-footer|--no-quiet-footer] [--theme <catppuccin-*>|--no-theme] [--pane|--no-pane]",
   "  update " + INSTALL_FLAGS,
   "  updates [auto|notify|off]",
   "  check-updates",
-  "  uninstall [--harness copilot|codex|opencode]",
+  "  uninstall [--harness copilot|codex|opencode|omp]",
   "  codex [codex arguments]      Codex CLI with the bar in a tmux pane under it",
   "  codex-pane [--cwd <dir>] [--rollout <file>] [--session <id>] [--pid <n>] [--once]",
   "  render [--format runs|ansi]   the bar; runs prints it as JSON for a host (see the README)",
@@ -132,13 +132,13 @@ async function updatesSummary() {
   return `${mode} (change with: node "${process.argv[1]}" updates ${other})`;
 }
 
-/** `--harness copilot`, `--harness=codex` or `--harness opencode`, or null for Claude Code. */
+/** `--harness copilot`, `--harness=codex`, `--harness opencode` or `--harness omp`, or null for Claude Code. */
 function harnessFlag() {
   const i = rest.findIndex((a) => a === "--harness" || a.startsWith("--harness="));
   if (i === -1) return null;
   const value = rest[i].includes("=") ? rest[i].split("=")[1] : rest[i + 1];
-  if (!["copilot", "codex", "opencode"].includes(value)) {
-    console.error(`--harness takes copilot, codex or opencode, not "${value ?? ""}".`);
+  if (!["copilot", "codex", "opencode", "omp"].includes(value)) {
+    console.error(`--harness takes copilot, codex, opencode or omp, not "${value ?? ""}".`);
     process.exit(1);
   }
   return value;
@@ -355,8 +355,17 @@ async function main() {
           console.log(`  Plugin:        ${r.plugin}`);
           console.log(`  Entry:         ${entry}`);
         }
+        if (harness === "omp") {
+          const entry = {
+            added: "added to the extensions list",
+            updated: "now points at this clone (it pointed at another one)",
+            present: "already in the extensions list",
+          }[r.entry];
+          console.log(`  Extension:     ${r.extension}`);
+          console.log(`  Entry:         ${entry}`);
+        }
         for (const note of r.notes ?? []) console.log(`  Note:          ${note}`);
-        console.log(`  Restart ${{ copilot: "Copilot CLI", opencode: "OpenCode" }[harness] ?? "Codex"} to see it.`);
+        console.log(`  Restart ${{ copilot: "Copilot CLI", opencode: "OpenCode", omp: "omp" }[harness] ?? "Codex"} to see it.`);
         break;
       }
       const { install } = await import("../src/install.js");

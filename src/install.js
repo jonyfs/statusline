@@ -17,6 +17,7 @@ import {
 } from "./codexConfig.js";
 import { copilotHome, readCopilotSettings } from "./copilotSettings.js";
 import { installOpencode, uninstallOpencode, opencodeStatus } from "./opencodeConfig.js";
+import { installOmp, uninstallOmp, ompStatus } from "./ompConfig.js";
 import { parseHooks, addCodexHook, removeCodexHook, hasCodexHook } from "./codexHooks.js";
 import { findOnPath } from "./codexLaunch.js";
 import { latestPointer } from "./codexSession.js";
@@ -964,7 +965,8 @@ export function installHarness(harness, { env = process.env, quietFooter: quiet,
   }
   if (harness === "codex") return installCodex(env, theme, pane);
   if (harness === "opencode") return installOpencode({ env, backup: (f) => backupFile(f, "opencode-tui") });
-  return { ok: false, reason: `Unknown harness "${harness}". Use copilot, codex or opencode.` };
+  if (harness === "omp") return installOmp({ env, backup: (f) => backupFile(f, "omp-config") });
+  return { ok: false, reason: `Unknown harness "${harness}". Use copilot, codex, opencode or omp.` };
 }
 
 /** Removes this plugin from another harness's status line, and nothing else. */
@@ -983,7 +985,8 @@ export function uninstallHarness(harness, { env = process.env } = {}) {
   }
   if (harness === "codex") return uninstallCodex(env);
   if (harness === "opencode") return uninstallOpencode({ env, backup: (f) => backupFile(f, "opencode-tui") });
-  return { changed: false, reason: `Unknown harness "${harness}". Use copilot, codex or opencode.` };
+  if (harness === "omp") return uninstallOmp({ env, backup: (f) => backupFile(f, "omp-config") });
+  return { changed: false, reason: `Unknown harness "${harness}". Use copilot, codex, opencode or omp.` };
 }
 
 /** Each other harness found on this machine, and whether this plugin is set up in it. */
@@ -1019,5 +1022,8 @@ export function harnessStatus({ env = process.env } = {}) {
   // OpenCode's TUI plugin (specs/038-opencode).
   const oc = opencodeStatus({ env });
   if (oc) out.push(oc);
+  // oh-my-pi's extension (specs/084-omp).
+  const omp = ompStatus({ env });
+  if (omp) out.push(omp);
   return out;
 }

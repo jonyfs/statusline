@@ -202,9 +202,9 @@ this plugin, so if you've since switched to something else, yours is left
 alone. Any other `PostToolUse` hook you have is untouched. The backups stay
 where they are.
 
-## GitHub Copilot CLI, OpenAI Codex and OpenCode
+## GitHub Copilot CLI, OpenAI Codex, OpenCode and oh-my-pi
 
-The same clone also sets up three other coding agents. They differ in what
+The same clone also sets up four other coding agents. They differ in what
 they allow, so they get different amounts of this bar.
 
 **GitHub Copilot CLI runs this bar.** Copilot runs a status line command the
@@ -454,6 +454,37 @@ give its path as the plugin's option in `tui.json`:
 
 `doctor` lists OpenCode with the others and says whether the plugin is in its
 `tui.json`.
+
+### oh-my-pi (omp)
+
+omp runs no status line command either, but it loads extensions listed in its
+`config.yml`, and an extension can draw a widget under the prompt. The bar
+goes there:
+
+```bash
+node ~/.claude/statusline-plugin/bin/cli.js install --harness omp
+```
+
+That adds one entry to the `extensions` list in omp's `config.yml` (in
+`$PI_CODING_AGENT_DIR`, `~/.omp/agent` by default), pointing at
+`src/omp/extension.js` in this clone. It creates the file when there is none,
+backs it up when there is one, and keeps every other key. Restart omp to see
+the bar. `uninstall --harness omp` removes the entry, and when nothing else
+in the file changed since install, it puts back the exact file you had.
+Install edits a missing `extensions` key, a block list or `[]`. A flow list
+such as `extensions: [a.js]` is left alone and install says so.
+
+The extension reads what omp already knows about the session: the model and
+its context window, the thinking level, the context share omp reports, the
+session cost, whether it is working and when the session started. omp reports
+no usage windows, so the 5-hour and 7-day chips are absent. It does not read
+omp's todo list or skills. The bar is drawn by the same renderer as in
+Claude Code, run by `node` in a separate process, and redraws after omp's own
+events and every ten seconds. If a redraw fails or takes more than four
+seconds, the last bar stays. omp's own footer stays as it is. To run another
+`node`, set `CLAUDE_STATUSLINE_NODE` to its path.
+
+`doctor` lists omp with the others.
 
 What each one shows, measured against Copilot CLI 1.0.91, Codex CLI 0.160.1
 and OpenCode 1.18.35. "Codex footer" is Codex's own items, from `install

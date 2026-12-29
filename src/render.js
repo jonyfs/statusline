@@ -113,10 +113,10 @@ function codexCreditsOf(payload) {
 export function harnessProbes(probe, harness, payload = null) {
   // OpenCode keeps no transcript either. Its plugin puts the working state and
   // the todo list in the payload it builds (specs/038-opencode).
-  if (harness === "opencode") {
+  if (harness === "opencode" || harness === "omp") {
     return {
       ...probe,
-      getSessionActivity: () => payload?.opencode?.activity ?? null,
+      getSessionActivity: () => payload?.[harness]?.activity ?? null,
       getActiveSkills: (_path, _limit, { scanned } = {}) => scanned ?? [],
       getActiveSkillsTrueCount: (_path, { scannedTrueCount } = {}) => scannedTrueCount ?? 0,
       subagentActivity: () => [],
@@ -919,7 +919,7 @@ export function gather(payload, probe, { now = Date.now(), off = null, copilotSe
   // Before Codex's first turn its rollout names no model yet, and the name of
   // another vendor's model family would be wrong there (specs/035-codex-pane).
   const modelName =
-    payloadText(payload?.model?.display_name) ?? payloadText(payload?.model?.id) ?? ({ codex: "Codex", opencode: "OpenCode" }[harness] ?? "Claude");
+    payloadText(payload?.model?.display_name) ?? payloadText(payload?.model?.id) ?? ({ codex: "Codex", opencode: "OpenCode", omp: "omp" }[harness] ?? "Claude");
 
   return {
     cwd,
@@ -2059,7 +2059,7 @@ export function renderReadings(
   // rather than `?%`, which would claim an unknown figure for a limit that does
   // not exist (Principle III, specs/029-multi-harness).
   // OpenCode reports no usage windows either (specs/038-opencode).
-  const noLimits = ["copilot", "opencode"].includes(readings.harness?.value) && !payload?.rate_limits;
+  const noLimits = ["copilot", "opencode", "omp"].includes(readings.harness?.value) && !payload?.rate_limits;
   // `CLAUDE_STATUSLINE_AMOUNTS=hide` (or `amounts` in `.statusline.json`):
   // no money and no balance on the bar, in any harness (specs/070, FR-003).
   // A bar is shared on screens and in screenshots; a percentage says how
@@ -2168,7 +2168,7 @@ export function renderReadings(
         const plan = plainText(payload?.codex?.plan_type);
         return plan ? { color: ROLE.identity, text: ` ${g.account} codex ${plan.slice(0, 24)} ` } : null;
       }
-      if (noLimits || harness === "opencode") return null;
+      if (noLimits || harness === "opencode" || harness === "omp") return null;
       const id = shows("account") ? readings.account?.value : null;
       // A probe's text goes through the same sanitiser as the file's.
       // One word for whose account it is: `personal` for a Pro or Max seat or

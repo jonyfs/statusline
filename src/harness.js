@@ -11,6 +11,8 @@
  * plugin built from Codex's rollout (src/codexRollout.js, specs/035-codex-pane).
  * OpenCode sends nothing either: an `opencode` block marks a payload its TUI
  * plugin built from OpenCode's state (src/opencodePayload.js, specs/038-opencode).
+ * oh-my-pi (omp) likewise: an `omp` block marks a payload its extension built
+ * from omp's session state (src/ompPayload.js, specs/084-omp).
  */
 const block = (payload, key) =>
   payload && typeof payload === "object" && payload[key] && typeof payload[key] === "object" && !Array.isArray(payload[key]);
@@ -18,6 +20,7 @@ const block = (payload, key) =>
 export function detectHarness(payload, env = process.env) {
   if (block(payload, "codex")) return "codex";
   if (block(payload, "opencode")) return "opencode";
+  if (block(payload, "omp")) return "omp";
   if (env?.COPILOT_CLI_BINARY_VERSION) return "copilot";
   if (payload && typeof payload === "object" && "ai_used" in payload) return "copilot";
   return "claude";
